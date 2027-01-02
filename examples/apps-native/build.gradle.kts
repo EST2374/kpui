@@ -10,7 +10,7 @@ plugins {
 // Run the notes with ./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64, with
 // -PrunArgs=--folder=/path/to/notes for a folder of Markdown files instead of made-up ones; the others
 // likewise, runCalculatorReleaseExecutableLinuxX64 and so on.
-val apps = listOf("calculator", "clock", "notes", "weather")
+val apps = listOf("calculator", "calendar", "clock", "files", "logs", "notes", "weather")
 
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File
@@ -43,6 +43,8 @@ kotlin {
         commonMain.dependencies {
             implementation(project(":kpui-native"))
             implementation(project(":examples:apps"))
+            // The files app's folder on the disk (LinuxFiles): Okio's file system and its zip reader.
+            implementation(libs.okio)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

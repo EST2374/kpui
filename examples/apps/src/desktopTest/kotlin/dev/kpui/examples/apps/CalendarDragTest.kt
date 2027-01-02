@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
@@ -267,7 +268,7 @@ class CalendarDragTest {
         try {
             for (scope in EditScope.entries) {
                 model.release()
-                val store = StoredCalendars(File(folder, scope.name), { TimeZone.getTimeZone("UTC") }, { 1_796_000_000_000L }, Dispatchers.Unconfined, CalendarInfo("", "Personal", 0x2E8B57))
+                val store = StoredCalendars(JavaFolder(File(folder, scope.name)), { TimeZone.getTimeZone("UTC") }, { 1_796_000_000_000L }, Dispatchers.Unconfined, CalendarInfo("", "Personal", 0x2E8B57))
                 model = model(store)
                 val window = window(CalendarPage.Day)
                 val first = (today - 14) * WallTime.DAY + 15 * 60

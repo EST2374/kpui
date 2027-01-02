@@ -12,9 +12,11 @@ import dev.kpui.examples.apps.calculator.CalculatorView
 import dev.kpui.examples.apps.calculator.NumberSymbols
 import dev.kpui.examples.apps.calculator.calculatorThemes
 import dev.kpui.examples.apps.files.DiskFiles
+import dev.kpui.examples.apps.files.FileSource
 import dev.kpui.examples.apps.files.FilesModel
 import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
+import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
@@ -75,7 +77,12 @@ fun main(args: Array<String>) {
         val root = kotlin.io.path.createTempDirectory("kpui-files").toFile()
         SampleFiles.create(root, now)
         shoot("files-$suffix") {
-            FilesModel(DiskFiles(root, io = Dispatchers.Unconfined)).also { it.start() }.let { FilesView(it, filesThemes(mode)) }
+            val disk = DiskFiles(root, io = Dispatchers.Unconfined)
+            // A phone's storage, not the disk of the machine that draws the picture.
+            val source = object : FileSource by disk {
+                override suspend fun space() = Space(total = 256_000_000_000, free = 148_000_000_000)
+            }
+            FilesModel(source).also { it.start() }.let { FilesView(it, filesThemes(mode)) }
         }
         root.deleteRecursively()
     }

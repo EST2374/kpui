@@ -376,8 +376,27 @@ class DesktopWindow internal constructor(
     // -----------------------------------------------------------------------------------------
 
     override fun requestFrame() {
-        if (!closed) surface.requestFrame()
+        if (closed) return
+        when {
+            // Without a highest rate nothing is held, whichever thread asks.
+            window.maxFrameRate <= 0f -> surface.requestFrame()
+            SwingUtilities.isEventDispatchThread() -> held.request()
+            else -> SwingUtilities.invokeLater { held.request() }
+        }
     }
+
+    // The frames that come sooner than the window's highest rate allows ([Window.maxFrameRate]).
+    @OptIn(ExperimentalKpuiApi::class)
+    private val held = HeldFrames(
+        wait = { (window.frameWaitNanos() + 999_999L) / 1_000_000L },
+        draw = { if (!closed) surface.requestFrame() },
+        later = { millis, then ->
+            Timer(millis.toInt()) { then() }.apply {
+                isRepeats = false
+                start()
+            }
+        },
+    )
 
     override val hasDepthBuffer: Boolean get() = surface.hasDepthBuffer
 

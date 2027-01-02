@@ -38,9 +38,17 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   `wheel` or a `zoomPan` on its way.
 - `kpui-components`: only the left button moves a `slider` or the hand of a `timePicker`, and only it
   folds or opens a row of a `tree`. A right click moved the slider without `onChangeEnd`.
+- `kpui-core`: `Window.maxFrameRate` is the most frames a second a window draws while something in
+  it keeps moving, for apps that spare the battery; 0, the default, draws as many as the screen
+  shows. The first frame after a pause and the frame after a key, typed text or a click are never
+  held back. The desktop's windows follow it (JVM and Kotlin/Native); a host of its own asks
+  `Window.frameWaitNanos()` before it draws (`@ExperimentalKpuiApi`).
 - `kpui-web`: `BrowserStorage.keepSecrets(app)` gives a page a place for `Kpui.secrets`,
   `BrowserSecrets`: each value encrypted under a WebCrypto key that the browser hands out to no
   script, key and values in the site's IndexedDB. For pages that serve no scripts but their own.
+- `kpui-core`: `movableId(key)` gives an element an identity in its whole view instead of among its
+  siblings. Put into another container it is still the same element: its scroll position, caret and
+  focus go along, and those of everything in it.
 - `kpui-core` (desktop): a window's first picture comes sooner. `application` begins to load Skia, the
   system's fonts and the shaper on a thread of its own while AWT starts, and a font family is asked
   of the font manager once, not once for each weight of each text: on a desktop with two thousand
@@ -428,6 +436,11 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - The weather has room for larger text: with the phone's font size set up, the hours no longer
   run into each other, a day of the ten stays on one line, and the scene keeps its ground above
   the hours' card however high that gets.
+- The weather tells of itself on a phone, if asked to: the day's weather once a day from a chosen
+  hour, a word before rain begins, and a weather service's warning when it is new. Each is a switch
+  under the places and off as the app comes. For them the place's weather is looked up about once
+  an hour while the app is closed, with Android's `JobScheduler`, and never twice in half an hour
+  together with the widgets (roadmap W5).
 - The weather's people are cleaner: hair, beards, collars, hems, a headband and a nightcap end in
   smooth lines instead of teeth, and nobody sinks into a seat.
 - The weather's people have hands with a thumb and four fingers, and fists where they run,

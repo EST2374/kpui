@@ -28,6 +28,7 @@ import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.TaskState
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.nio.file.Files
 import java.util.TimeZone
@@ -180,7 +181,7 @@ class CalendarTasksTest {
         assertTrue("DUE" !in never && "DTSTART;TZID" !in never && "RELATED=END" !in never && "TRIGGER;VALUE=DATE-TIME" in never, never)
     }
 
-    private fun stored(starting: CalendarInfo? = CalendarInfo("", "Personal", 0x2E8B57)) = StoredCalendars(folder, { vienna }, { now }, Dispatchers.Unconfined, starting)
+    private fun stored(starting: CalendarInfo? = CalendarInfo("", "Personal", 0x2E8B57)) = StoredCalendars(JavaFolder(folder), { vienna }, { now }, Dispatchers.Unconfined, starting)
     private fun file(id: String) = folder.walk().first { it.name == "$id.ics" }.readText()
 
     @Test

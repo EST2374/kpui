@@ -6,13 +6,14 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.notesSkins
 import dev.kpui.examples.platform.PosixFolder
 import dev.kpui.native.application
 
 /**
  * The notes app. Without arguments it shows made-up notes and keeps nothing; `--folder=` names a
  * folder of Markdown files, which the JVM's desktop app can have open under the same argument. Its
- * pins and colours are kept with the JVM app's.
+ * pins, colours and skins are kept with the JVM app's.
  */
 fun notes(args: Array<String>) {
     prepare()
@@ -20,8 +21,10 @@ fun notes(args: Array<String>) {
     val store = folder?.let { FolderNoteStore(PosixFolder(it)) }
     val model = if (store != null) NotesModel(store, Kpui.settings("notes"), ClockDates(), LinuxNotes)
     else NotesModel(platform = LinuxNotes)
+    val skins = notesSkins(Kpui.settings("notes"))
     application {
-        window(title = "Notes", width = 420, height = 780) { NotesView(model) }.onClosed = {
+        window(title = "Notes", width = 420, height = 780) { NotesView(model, skins = skins) }.onClosed = {
+            skins.release()
             // The note being written is saved by it, and is on the disk before the program ends.
             model.release()
             store?.flush()

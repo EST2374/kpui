@@ -30,6 +30,7 @@ new contributors.
 | Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather and the map) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
 | Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written, and it goes into a backup file and back; the page opens without a network; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
+| Skins: the reader, the engine and the validator, on a made-up app | `./gradlew :kpui-skin:desktopTest` (`:kpui-skin:linuxX64Test`) |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
 | One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
@@ -42,7 +43,7 @@ new contributors.
 | The same of the web version, in a browser without a window (needs Node.js and Playwright; build the pages first) | `./gradlew :examples:isle-web:wasmJsBrowserDistribution :examples:editor:web:wasmJsBrowserDistribution`, `node examples/isle-web/scripts/film.js examples/desktop/build/site-films/web`, then `./gradlew :examples:desktop:siteFilms -Pfilm=web` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| The calculator in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
+| The calculator (or the phone, the notes or the launcher, `--app=phone`, `--app=notes`, `--app=launcher`) in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
 | Run the example chat, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runLauncher` / `runCalendar` / `runHealth` |
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
@@ -63,6 +64,9 @@ new contributors.
 | Run the notes without a JVM (made-up ones, or a folder of Markdown files with `-PrunArgs=--folder=<path>`) | `./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64` |
 | Run the weather without a JVM (needs the system's libcurl; made-up weather with `-PrunArgs=--sample`) | `./gradlew :examples:apps-native:runWeatherReleaseExecutableLinuxX64` |
 | Run the calculator or the clock without a JVM (the calculator follows a skin with `-PrunArgs=--skin=<path>`; the clock reads the system's zone files and rings while it runs) | `./gradlew :examples:apps-native:runCalculatorReleaseExecutableLinuxX64` / `runClockReleaseExecutableLinuxX64` |
+| Run the calendar without a JVM (made-up calendars, or a folder of them with `-PrunArgs=--folder=<path>`, the same the JVM's `--app=calendar --folder=<path>` opens; no sync and no reminders there yet) | `./gradlew :examples:apps-native:runCalendarReleaseExecutableLinuxX64` |
+| Run the log viewer without a JVM (a made-up log, or a file read where it lies and followed as it grows with `-PrunArgs=--file=<path>`) | `./gradlew :examples:apps-native:runLogsReleaseExecutableLinuxX64` |
+| Run the files without a JVM (a made-up phone storage, or a folder with `-PrunArgs=--folder=<path>`, the same the JVM's `--app=files --folder=<path>` opens, trash included; it unpacks zip files and makes none yet) | `./gradlew :examples:apps-native:runFilesReleaseExecutableLinuxX64` |
 | The decimal numbers and time zones the apps count with where there is no JVM, against Java's answers: on the JVM, on Linux and in a headless Chrome | `./gradlew :examples:platform:desktopTest :examples:platform:linuxX64Test :examples:platform:wasmJsBrowserTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
@@ -114,6 +118,8 @@ kpui-core/         the framework
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...), package dev.kpui
+kpui-skin/         skins (docs/SKINS.md): an app's contract of named slots, the manifest and its reader, the
+                   engine that draws a screen from it, and the validator; not published yet
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, fontconfig, ICU), SDL3 host, WebGPU renderer (M6)
 kpui-web/          the browser (M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin as FreeType does,
@@ -165,7 +171,7 @@ docs/              ARCHITECTURE.md, ROADMAP.md,
                    LAUNCHER-ROADMAP.md, SETTINGS-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
                    finished fixes in DESIGN-ROADMAP.md),
-                   SKINS.md (skins for the apps as JSON, the calculator first),
+                   SKINS.md (skins for the apps as JSON: format, engine, steps),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
                    RELEASING.md, ANDROID-TESTING.md (which check of the apps' Android side goes
                    where: simulated, emulator, phone), WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the

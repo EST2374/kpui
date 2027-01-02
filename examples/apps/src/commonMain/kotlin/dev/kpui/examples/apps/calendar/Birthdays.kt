@@ -5,11 +5,13 @@ import dev.kpui.SettingsStore
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.contacts.stored.VCard
 import dev.kpui.examples.apps.sync.FolderStore
-import java.io.File
-import java.io.IOException
-import java.util.TimeZone
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.readText
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemZone
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
@@ -53,7 +55,7 @@ interface BirthdaySource {
 }
 
 /** The birthdays in a [folder] of vCards, a folder in it for each address book, as kpui's contacts on a computer, khard and vdirsyncer keep them. */
-class StoredBirthdays(private val folder: File, private val io: CoroutineDispatcher = Dispatchers.IO) : BirthdaySource {
+class StoredBirthdays(private val folder: Folder, private val io: CoroutineDispatcher = waitingDispatcher) : BirthdaySource {
     private data class Seen(val path: String, val changed: Long, val size: Long)
 
     // The contacts app and a sync write the files without telling the calendar.
@@ -62,19 +64,19 @@ class StoredBirthdays(private val folder: File, private val io: CoroutineDispatc
 
     override suspend fun all(): List<Birthday>? {
         val (now, found) = withContext(io) {
-            val files = folder.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }
-                .flatMap { it.listFiles().orEmpty().filter { file -> file.name.endsWith(".vcf") && !file.name.startsWith(".") } }.sortedBy { it.path }
-            val now = files.map { Seen(it.path, it.lastModified(), it.length()) }
-            now to if (now == seen) kept else files.mapNotNull(::read)
+            val now = folder.list().orEmpty().filter { it.isFolder && !it.name.startsWith(".") }
+                .flatMap { book -> folder.list(book.name).orEmpty().filter { it.name.endsWith(".vcf") && !it.name.startsWith(".") }.map { Seen("${book.name}/${it.name}", it.modified, it.size) } }
+                .sortedBy { it.path }
+            now to if (now == seen) kept else now.mapNotNull { read(it.path) }
         }
         seen = now
         kept = found
         return found
     }
 
-    private fun read(file: File): Birthday? = try {
-        val text = file.readText()
-        if ("BDAY" !in text.uppercase()) null else VCard(text).let { Birthday.of(file.name.removeSuffix(".vcf"), it.name, it.person.birthday) }
+    private fun read(path: String): Birthday? = try {
+        val text = folder.readText(path)
+        if ("BDAY" !in text.uppercase()) null else VCard(text).let { Birthday.of(path.substringAfterLast('/').removeSuffix(".vcf"), it.name, it.person.birthday) }
     } catch (e: IOException) {
         // Gone since the folder was listed.
         null
@@ -167,7 +169,7 @@ class BirthdayCalendar(private val contacts: BirthdaySource, private val setting
         val draft = draft(id, start) ?: return null
         val birthday = contacts.all()?.firstOrNull { it.person == id } ?: return null
         val shared = if (scope == EditScope.One) draft.copy(repeat = null) else draft.copy(title = title(birthday.copy(year = null), 0))
-        return shared.toFile(id, TimeZone.getDefault(), System.currentTimeMillis())
+        return shared.toFile(id, systemZone, systemClock.now())
     }
 
     override suspend fun save(draft: EventDraft, scope: EditScope): String? = null

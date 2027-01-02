@@ -1,5 +1,6 @@
 package dev.kpui.examples.android
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.location.Geocoder
@@ -10,6 +11,8 @@ import android.os.Bundle
 import dev.kpui.Kpui
 import dev.kpui.android.KpuiView
 import dev.kpui.android.setKpuiContent
+import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.Need
 import dev.kpui.examples.apps.maps.UrlHttp
 import dev.kpui.examples.apps.weather.DwdRadar
 import dev.kpui.examples.apps.weather.GeoSphereRadar
@@ -36,6 +39,7 @@ import kotlin.coroutines.resume
  */
 class WeatherActivity : Activity() {
     private lateinit var view: KpuiView
+    private var notifications: AccessModel? = null
     private val model by lazy {
         WeatherModel(
             weatherService(),
@@ -51,12 +55,18 @@ class WeatherActivity : Activity() {
                 ),
                 tiles = RadarModel.ground(UrlHttp(), MapsHolder.store(this), ::drawTile),
             ),
+            planner = WeatherLooks.planner(applicationContext),
         )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { WeatherView(model) }
+        // Before Android 13 every app may show notifications; from then on the app asks when the
+        // user turns one of the weather's on.
+        if (Build.VERSION.SDK_INT >= 33) {
+            notifications = AccessModel(Need(listOf(Manifest.permission.POST_NOTIFICATIONS)), AndroidAsker(this) { view })
+        }
+        view = setKpuiContent { WeatherView(model, notifications = notifications) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
     }
@@ -66,6 +76,9 @@ class WeatherActivity : Activity() {
     override fun onResume() {
         super.onResume()
         model.resume()
+        notifications?.check()
+        // An update of the app can take the planned looks away.
+        WeatherLooks.plan(this, anew = false)
     }
 
     // What the app fetched shows on the home screen's widgets as it goes.
@@ -77,6 +90,7 @@ class WeatherActivity : Activity() {
 
     override fun onDestroy() {
         if (isFinishing) model.release()
+        notifications?.release()
         super.onDestroy()
     }
 

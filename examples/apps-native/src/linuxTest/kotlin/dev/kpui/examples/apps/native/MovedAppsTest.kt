@@ -70,7 +70,7 @@ class MovedAppsTest {
         host.settle()
         model.tab = PhoneTab.Keypad
         host.settle()
-        for (key in listOf("key-0", "key-1", "key-7", "key-0")) host.click(key)
+        for (key in listOf("dial.key.0", "dial.key.1", "dial.key.7", "dial.key.0")) host.click(key)
         host.settle()
         assertEquals("0170", model.dial.typed)
         picture(host, "phone-keypad")

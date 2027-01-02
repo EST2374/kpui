@@ -158,7 +158,7 @@ class UnderTopTest {
             val list = window.find { (it.key as? String)?.startsWith("note-") == true && it.key != "note-search" }.minBy { it.bounds.y }
             checkTop(window, "notes-${mode.name.lowercase()}", "Search notes", notesThemes(mode).current.palette.window, 60f, first = list.key)
             // What is scrolled under the bar does not take its taps.
-            window.click("open-trash")
+            window.click("list.trash")
             window.advance(400)
             assertTrue(window.shows("The trash is empty.") || window.shows("Empty"), "the bar's button still opens the trash")
         }

@@ -49,21 +49,26 @@ The root `AGENTS.md` applies; besides it:
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
 - **Off Java's classes** (roadmap M11, part 5). The apps in `movedApps` of the build file (the notes,
-  the weather, the calculator, the clock, and since then the phone with its contacts, the messages, the
-  camera, the PDF reader, the settings, the database client, the status bar, the health app and the
-  step counter) and the files beside the apps' folders are common code: they take what they need of a
+  the weather, the calculator, the clock, the calendar, the log viewer, the files, and the phone with its contacts, the
+  messages with what reads a link's page, the camera, the PDF reader, the settings, the database client, the
+  status bar, the health app and the step counter) and the files beside the apps' folders are common code: they take what they need of a
   system from `examples/platform` (files, requests, unpacking, work in the background, the clock, decimal
-  numbers as `Decimal`, time zones as `Zone`) and are built for Linux
+  numbers as `Decimal`, time zones as `Zone`, text in the web's encodings) and are built for Linux
   without a JVM too, where `examples/apps-native` has their programs. The compiler refuses `java.*`
   there; the few files of such an app that need the JVM lie in `src/jvmMain`. `movedFiles` names the single
   files of an app that has not moved which one that has needs (the maps' tiles under the weather's
-  radar, the files' icons and sizes, the launcher's large clock, the calendar's words for a day), and `stayedFolders` the other way
-  round what of a moved app stays with the JVM (the contacts' own store). To move an app, add it
+  radar, the launcher's large clock, the store of folders under the
+  calendars and the contacts' cards). A view of a moved app names what stays with the JVM by an
+  interface (`CalendarAccount` and `CalendarSubscriptions` for the calendar's sync and its calendars
+  from the web, as `NotesAccount` for the notes'). The files' storage on a disk is written once per
+  system behind `FileSource`, `DiskFiles` in `src/jvmMain` and `LinuxFiles` in `examples/apps-native`: a rule
+  one of them keeps (no path, link or zip entry leads out of the folder, a zip leaves room on the disk,
+  the trash's layout, a tapped file is never started) is kept by both, with a test each. To move an app, add it
   to `movedApps`, give `examples/platform` what is missing with an adapter for every system, and
   add its program, or, where Linux has nothing yet to give it (calls, messages, a camera), a test in
   `examples/apps-native`'s `MovedAppsTest` that opens it there on what it makes up. Its tests that drive a window stay in `src/desktopTest`; those of its model alone
   go to `src/commonTest`, which runs on Linux and, through `examples/isle-web`, in a browser too
-  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`). What neither can see, the files and the
+  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`, `CalendarOnEverySystemTest`, `WebPagesTest`, `FilesOpenedTest`). What neither can see, the files and the
   drawing on Linux, is tested in `examples/platform` and `examples/apps-native`. `Decimal` and `Zone`
   are Java's `BigDecimal` and `TimeZone` on the JVM (`actual typealias`), so an app that has not moved
   hands its own to one that has; elsewhere they are written in Kotlin, and `examples/platform`'s tests
@@ -86,9 +91,21 @@ The root `AGENTS.md` applies; besides it:
   WebUSB. A change to the packets is held against what the real `adb` sent (`src/recordedTest`, run by
   `AdbProtocolTest` on the JVM and `WebInstallerTest` in the browser). Neither way ever uninstalls
   an app or installs a lower version.
-- **Skins** (`skin/`, `docs/SKINS.md`). The calculator's look and arrangement can come from a manifest. A
-  new basic key gets a slot in `CalculatorContract`, whose version goes up; colours and sizes of keys
-  come from `Skin.look`, never from the view, or the validator measures something else than is drawn.
+- **Skins** (`kpui-skin`, `docs/SKINS.md`). All of the calculator's screens are drawn by the engine from
+  a manifest, its own look too (`OWN_LOOK` in `CalculatorSkins.kt`). A new key gets a slot in
+  `CalculatorContract`, whose version goes up, a line in `bind` and a place in every manifest that
+  arranges its screen. The keys' ids are the slots' (`keypad.digit.7`, `tools.history`), also within the
+  parts the app draws itself. `SkinTest` measures every skin in every mode.
+  The phone's dial pad and call pages are the same (`PhoneSkins.kt`, `PhoneContract`): a new button of
+  a call gets a slot, or takes another's place with `insteadOf`, and every skin is measured again by
+  `PhoneSkinTest`. On Android the phone, its calls and the call page share one `SkinHost` (`PhoneCalls.skins`).
+  The notes' list and an open note too (`NotesSkins.kt`, `NotesContract`, `NotesSkinTest`): what the app draws in
+  a part takes its look from a role (`lookOf("card")`), and what hangs from a button goes into `holds`.
+  The launcher's home screen, its edit mode and all apps too (`LauncherSkins.kt`, `LauncherContract`,
+  `LauncherSkinTest`): it lies on the wallpaper (`behind`, `ink`, `veil`, `alpha`). The pages are ordered by
+  numbers, so ask `LauncherView` for its boxes (`homeBox` and its like) and do not count heights by hand: a
+  skin may have the dock at the side. Hosts take the colour of the status bar's signs from the view (`darkSigns`),
+  not from the model.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

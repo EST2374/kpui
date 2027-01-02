@@ -49,12 +49,16 @@ while [ -n "$(echo $todo)" ]; do
     packages="$packages $(dpkg -S "$file" | head -n 1 | cut -d: -f1-2)"
     todo="$todo $(readelf -d "$file" | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')"
 done
+# The C library loads these by name, so nothing links them: iconv's encodings beyond the basic ones
+# (Shift_JIS and its like), which Debian keeps in a package of their own.
+packages="$packages libc-gconv-modules-extra:arm64"
 cat <<HEADER
 # The Debian packages (arm64) that make kpui-native's sysroot for linuxArm64 (roadmap M11):
-# the development files of FreeType, HarfBuzz, fontconfig, ICU, libpng and SDL3, and every
-# shared library they and Kotlin/Native's programs need at run time, so the tests can run under
-# qemu-aarch64. Each line: the SHA-256 that Debian's signed package index lists, and the path in
-# the archive. Made by kpui-native/scripts/linux-arm64-sysroot-packages.sh from Debian sid as of
+# the development files of FreeType, HarfBuzz, fontconfig, ICU, libpng and SDL3, every shared
+# library they and Kotlin/Native's programs need at run time, and the C library's converters for
+# iconv, so the tests can run under qemu-aarch64. Each line: the SHA-256 that Debian's signed
+# package index lists, and the path in the archive. Made by
+# kpui-native/scripts/linux-arm64-sysroot-packages.sh from Debian sid as of
 # the snapshot named in gradle/linux-arm64-sysroot.gradle.kts; run it again to move to another.
 HEADER
 for p in $(echo $packages $(for p in $dev; do printf '%s:arm64 ' $p; done) | tr ' ' '\n' | sort -u); do

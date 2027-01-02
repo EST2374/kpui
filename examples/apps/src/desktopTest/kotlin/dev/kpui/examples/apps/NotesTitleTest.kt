@@ -56,7 +56,7 @@ class NotesTitleTest {
         window.window.textInput(" north")
         window.window.keyDown(Keys.Enter)
         window.window.textInput("Tickets ")
-        window.click("note-back")
+        window.click("note.back")
         // The title stays one line; the words after Enter went into the text below it.
         val saved = store.on(Shelf.Notes).values.single().text
         assertTrue(saved.startsWith("# Trip north\n\n"), saved)

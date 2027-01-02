@@ -33,7 +33,9 @@ import dev.kpui.examples.apps.phone.CallControl
 import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
+import dev.kpui.examples.apps.phone.phoneSkins
 import dev.kpui.examples.apps.contacts.PhoneNumbers
+import dev.kpui.skin.SkinHost
 import java.util.Locale
 import dev.kpui.Notification as KpuiNotification
 import dev.kpui.NotificationChannel as KpuiChannel
@@ -46,6 +48,9 @@ import dev.kpui.NotificationChannel as KpuiChannel
 object PhoneCalls {
     /** The call screen's model; [CallActivity] shows it. */
     val model: CallModel by lazy { CallModel(AndroidDates(appContext)) }
+
+    /** How the phone looks: one choice for the dial pad and the call screen (docs/SKINS.md). */
+    val skins: SkinHost by lazy { phoneSkins(Kpui.settings(CallScreener.STORE)) }
 
     internal lateinit var appContext: Context
     internal var service: KpuiInCallService? = null

@@ -15,6 +15,7 @@ import dev.kpui.examples.apps.contacts.stored.ContactsSync
 import dev.kpui.examples.apps.contacts.DraftEmail
 import dev.kpui.examples.apps.contacts.DraftNumber
 import dev.kpui.examples.apps.contacts.stored.StoredContacts
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -51,7 +52,7 @@ class ContactsSyncIntegrationTest {
 
         class App(val name: String) {
             val backend = Backend(SettingsStore.inMemory(), DeviceInfo("$name $run", "linux"), MemoryVault()) { UrlTransport(it, System.getenv("KPUI_BACKEND_CERTIFICATE")) }
-            val source = StoredContacts(File(folder, name), io = Dispatchers.Unconfined)
+            val source = StoredContacts(JavaFolder(File(folder, name)), io = Dispatchers.Unconfined)
             val sync = ContactsSync(source, backend, MemorySyncStore(), listen = false)
 
             fun syncNow() = runBlocking {

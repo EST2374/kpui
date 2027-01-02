@@ -18,7 +18,9 @@ import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.projectRoot
 import dev.kpui.editor.model.remote.SshAddress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The desktop editor's window: the [IdeView] of the project that is open, or a start screen
@@ -102,6 +104,32 @@ class Workbench(
 
     /** What the program adds to the start screen, between its buttons and the recent projects. */
     var startExtra: (Div.() -> Unit)? by state(null)
+
+    /**
+     * Whether the system is saving power right now, as [systemSavesPower] was told last. While
+     * it is, the window draws at most as many pictures a second as the settings say
+     * ([EditorSettings.savingFrames]): a text that scrolls costs less battery then, and a key
+     * or a click still shows at once.
+     */
+    var savingPower: Boolean by state(false)
+        private set
+
+    // Whether anyone ever said: the settings offer the choice only where it can change something.
+    private var knowsPower = false
+
+    /**
+     * The system started or stopped saving power. The program that follows the system's power
+     * profile says so, from any thread; where none does, the editor never draws fewer pictures
+     * and its settings do not offer to.
+     */
+    fun systemSavesPower(saving: Boolean) {
+        // Not the view's own `launch`, which is for its thread.
+        CoroutineScope(Kpui.uiDispatcher).launch {
+            savingPower = saving
+            knowsPower = true
+            ide?.offersSavingFrames = true
+        }
+    }
 
     /** Opens Search Everywhere in the project that is open, as a double Shift does. */
     fun searchEverywhere() {
@@ -534,6 +562,7 @@ class Workbench(
             view.machine = remote.machine
         }
         // The settings are the editor's, not the project's.
+        view.offersSavingFrames = knowsPower
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->
             settings = changed
@@ -636,6 +665,8 @@ class Workbench(
             for (one in work) launch { one() }
         }
         val current = ide
+        // Here and not where the setting changes: the window is known only while it draws.
+        Kpui.currentWindow()?.maxFrameRate = if (savingPower) settings.savingFrames.rate.toFloat() else 0f
         // The start screen and the dialogs follow the look chosen in the settings, as the IDE does.
         val box = when (settings.appearance) {
             Appearance.System -> Div()

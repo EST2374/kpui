@@ -25,9 +25,11 @@ import platform.posix.access
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.fstat
 import platform.posix.mkdir
 import platform.posix.open
 import platform.posix.opendir
+import platform.posix.pread
 import platform.posix.read
 import platform.posix.readdir
 import platform.posix.remove
@@ -104,6 +106,40 @@ class PosixFolder(root: String) : Folder {
             }
             return all
         } finally {
+            close(file)
+        }
+    }
+
+    override fun open(path: String): OpenFile {
+        val file = open(at(path), O_RDONLY or O_CLOEXEC)
+        if (file < 0) throw failure("open", path)
+        return PosixFile(file, path)
+    }
+
+    // The kernel reads at a place without a position of the file's own, so threads do not wait for each other.
+    private inner class PosixFile(private val file: Int, private val path: String) : OpenFile {
+        override val size: Long get() = memScoped {
+            val info = alloc<stat>()
+            if (fstat(file, info.ptr) != 0) throw failure("stat", path)
+            info.st_size
+        }
+
+        override fun read(at: Long, into: ByteArray, length: Int): Int {
+            require(length in 0..into.size) { "$length bytes into ${into.size}" }
+            var done = 0
+            while (done < length) {
+                val count = into.usePinned { pread(file, it.addressOf(done), (length - done).convert(), at + done) }
+                if (count < 0) {
+                    if (errno == EINTR) continue
+                    throw failure("read", path)
+                }
+                if (count == 0L) break
+                done += count.toInt()
+            }
+            return done
+        }
+
+        override fun close() {
             close(file)
         }
     }

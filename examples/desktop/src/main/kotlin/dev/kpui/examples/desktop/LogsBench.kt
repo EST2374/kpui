@@ -3,11 +3,11 @@ package dev.kpui.examples.desktop
 import dev.kpui.Kpui
 import dev.kpui.ThemeMode
 import dev.kpui.desktop.HeadlessWindow
-import dev.kpui.examples.apps.logs.LogFile
 import dev.kpui.examples.apps.logs.LogLevel
 import dev.kpui.examples.apps.logs.LogModel
 import dev.kpui.examples.apps.logs.LogsView
 import dev.kpui.examples.apps.logs.SampleLogs
+import dev.kpui.examples.apps.logs.logFile
 import dev.kpui.examples.apps.logs.logsThemes
 import java.io.File
 import kotlin.coroutines.CoroutineContext
@@ -56,7 +56,7 @@ fun main(args: Array<String>) {
         val file = File.createTempFile("kpui-logs-bench", ".log")
         file.deleteOnExit()
         file.writeText(text)
-        model.openFile(file.name) { LogFile.Seekable(java.nio.channels.FileChannel.open(file.toPath())) }
+        model.openFile(file.name) { logFile(java.nio.channels.FileChannel.open(file.toPath())) }
         while (model.reading) {
             val started = System.nanoTime()
             if (Turns.runOne()) pieces.add(System.nanoTime() - started) else Thread.onSpinWait()

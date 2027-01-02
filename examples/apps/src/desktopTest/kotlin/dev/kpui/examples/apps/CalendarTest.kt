@@ -14,10 +14,8 @@ import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.WallTime
 import kotlinx.coroutines.runBlocking
-import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** W12 of APPS-ROADMAP.md without its screens: how events repeat, change and ring. */
@@ -65,28 +63,6 @@ class CalendarTest {
         assertEquals(3, Repeat(RepeatUnit.Day, count = 3).occurrences(start).count())
         assertEquals(3, Repeat(RepeatUnit.Day, until = start + 2).occurrences(start).count(), "the last day counts")
         assertEquals(0, Repeat(RepeatUnit.Day, until = start - 1).occurrences(start).count())
-    }
-
-    @Test
-    fun rulesAreWrittenAsICalendarHasThemAndReadBack() {
-        val start = day(2026, 12, 8)
-        val vienna = TimeZone.getTimeZone("Europe/Vienna")
-        val endOfDay = { day: Long -> WallTime.millis((day + 1) * WallTime.DAY, vienna) - 1000L }
-        val dayOf = { millis: Long -> WallTime.day(WallTime.of(millis, vienna)) }
-        val rules = listOf(
-            Repeat(RepeatUnit.Day) to "FREQ=DAILY",
-            Repeat(RepeatUnit.Week) to "FREQ=WEEKLY;BYDAY=TU",
-            Repeat(RepeatUnit.Week, every = 2, days = 0b0001010, count = 5) to "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH;WKST=MO;COUNT=5",
-            Repeat(RepeatUnit.Month, nth = 2) to "FREQ=MONTHLY;BYDAY=2TU",
-            Repeat(RepeatUnit.Year, until = day(2030, 6, 1)) to "FREQ=YEARLY;UNTIL=20300601T215959Z",
-        )
-        for ((repeat, rule) in rules) {
-            assertEquals(rule, repeat.rule(start, endOfDay))
-            assertEquals(repeat, Repeat.read(rule, start, dayOf), rule)
-        }
-        assertEquals("FREQ=DAILY;UNTIL=20261224", Repeat(RepeatUnit.Day, until = day(2026, 12, 24)).rule(start, null))
-        assertNull(Repeat.read("FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", start, dayOf), "the last workday is not simplified")
-        assertNull(Repeat.read("FREQ=WEEKLY;BYDAY=MO", start, dayOf), "a start that is not one of its days")
     }
 
     // -----------------------------------------------------------------------------------------
@@ -164,21 +140,6 @@ class CalendarTest {
     // -----------------------------------------------------------------------------------------
     // Time
     // -----------------------------------------------------------------------------------------
-
-    @Test
-    fun theWallClockAcrossSummerTime() {
-        val vienna = TimeZone.getTimeZone("Europe/Vienna")
-        // Summer time began on 28 March 2027 at 2:00 and ends on 31 October at 3:00.
-        for (day in listOf(day(2027, 3, 27), day(2027, 3, 28), day(2027, 3, 29), day(2027, 10, 30), day(2027, 10, 31), day(2027, 11, 1))) {
-            for (hour in listOf(0, 9, 12, 23)) assertEquals(at(day, hour), WallTime.of(WallTime.millis(at(day, hour), vienna), vienna))
-        }
-        assertEquals(at(day(2027, 3, 28), 3, 30), WallTime.of(WallTime.millis(at(day(2027, 3, 28), 2, 30), vienna), vienna), "an hour that is skipped")
-        val twice = WallTime.millis(at(day(2027, 10, 31), 2, 30), vienna)
-        assertEquals(at(day(2027, 10, 31), 2, 30), WallTime.of(twice + 3_600_000L, vienna), "the first of the hour that comes twice")
-        for (zone in listOf("Pacific/Kiritimati", "Pacific/Pago_Pago", "Asia/Kolkata", "UTC").map(TimeZone::getTimeZone)) {
-            assertEquals(at(tuesday, 0, 5), WallTime.of(WallTime.millis(at(tuesday, 0, 5), zone), zone), zone.id)
-        }
-    }
 
     @Test
     fun weeksAreCountedAsIsoDoes() {

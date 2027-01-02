@@ -159,12 +159,13 @@ tasks.register("verifyLinuxArm64") {
     group = "verification"
     description = "Runs the linuxArm64 tests under qemu-aarch64 and links the native programs for 64-bit ARM."
     dependsOn(":kpui-core:linuxArm64Test", ":kpui-gpu:linuxArm64Test", ":kpui-native:linuxArm64Test")
+    dependsOn(":kpui-skin:compileKotlinLinuxArm64")
     dependsOn(":examples:native:linkDebugExecutableLinuxArm64", ":benchmarks:linkReleaseExecutableLinuxArm64")
     dependsOn(":examples:editor:native:linkDebugExecutableLinuxArm64")
     dependsOn(":examples:shell:linkDebugExecutableLinuxArm64")
     // The apps without a JVM: what they need of the system, tried there, and their programs.
     dependsOn(":examples:platform:linuxArm64Test", ":examples:apps:linuxArm64Test")
-    for (app in listOf("Calculator", "Clock", "Notes", "Weather")) dependsOn(":examples:apps-native:link${app}DebugExecutableLinuxArm64")
+    for (app in listOf("Calculator", "Calendar", "Clock", "Files", "Logs", "Notes", "Weather")) dependsOn(":examples:apps-native:link${app}DebugExecutableLinuxArm64")
     dependsOn(":kpui-components:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")
@@ -177,6 +178,9 @@ tasks.register("verify") {
     dependsOn(
         ":kpui-core:desktopTest",
         ":kpui-components:desktopTest",
+        // Skins as data: the reader, the engine and the validator, on a made-up app.
+        ":kpui-skin:desktopTest",
+        ":kpui-skin:linuxX64Test",
         ":kpui-gpu:desktopTest",
         // Draws on the GPU where there is one (or a software Vulkan); skips its checks otherwise.
         ":kpui-wgpu:test",
@@ -237,7 +241,7 @@ tasks.register("verify") {
     // kpui-web's text on the CPU, with WebGPU and with WebGL 2 against the screenshots, the
     // canvas host, and the gallery's page compiled.
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
-    dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
+    dependsOn(":kpui-components:compileKotlinWasmJs", ":kpui-skin:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
     // browser, with its stand-ins for Java's classes; and the decimals and zones of examples/platform,
     // which are in Kotlin there, against what the JVM gives.

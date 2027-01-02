@@ -29,6 +29,7 @@ import dev.kpui.examples.apps.phone.CallModel
 import dev.kpui.examples.apps.phone.CallParty
 import dev.kpui.examples.apps.phone.CallPhase
 import dev.kpui.examples.apps.phone.CallView
+import dev.kpui.examples.apps.phone.PhoneContract
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
@@ -114,9 +115,9 @@ class HeldSidewaysTest {
         val window = open { PhoneView(model) }
         model.resume()
         window.settle()
-        for (key in "30") window.press("key-$key")
-        val keys = "123456789*0#".map { window.whole("key-$it") }
-        apart(keys + window.whole("dial-call") + window.whole("dial-backspace") + window.whole("tab-keypad"))
+        for (key in "30") window.press("dial.key.$key")
+        val keys = PhoneContract.keys.map { window.whole(it.slot.id) }
+        apart(keys + window.whole("dial.call") + window.whole("dial.backspace") + window.whole("tab-keypad"))
         assertTrue(keys.all { it.height >= 40f })
         assertTrue(window.shows("30"))
     }
@@ -147,15 +148,15 @@ class HeldSidewaysTest {
         window.settle()
         window.window.textInput("Milk\nBread and butter")
         window.settle()
-        window.press("add-item")
+        window.press("note.checklist")
         val draft = model.draft!!
         val item = window.find { it.key == "remove-${draft.focused}" && it.isVisible }.single()
-        val bar = window.boundsOf("add-item")
+        val bar = window.boundsOf("note.checklist")
         assertTrue(item.bounds.top >= page.top && item.bounds.bottom <= bar.top + 0.5f, "the item at ${item.bounds} between the status bar and $bar")
-        assertTrue(window.find { it.key == "note-back" && it.isVisible }.isEmpty(), "the bar over it makes room")
+        assertTrue(window.find { it.key == "note.back" && it.isVisible }.isEmpty(), "the bar over it makes room")
         keyboard(0f)
         window.settle()
-        window.whole("note-back")
+        window.whole("note.back")
         model.release()
     }
 
@@ -166,21 +167,21 @@ class HeldSidewaysTest {
         val window = open { CallView(model) }
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Ringing)
         window.settle()
-        apart(listOf(window.whole("call-answer"), window.whole("call-decline")))
+        apart(listOf(window.whole("call.accept"), window.whole("call.decline")))
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, canAdd = true)
         window.settle()
-        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-add", "call-hold", "call-hang-up").map { window.whole(it) })
+        apart(listOf("call.mute", "call.keypad", "call.audio", "call.add", "call.hold", "call.end").map { window.whole(it) })
         // A second call on hold: its row, and what swaps and joins the two.
         val other = CallParty(SampleCallControl(), "0660 7654321", "Ben Huber", CallPhase.Holding)
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, others = listOf(other), canMerge = true)
         window.settle()
-        apart(listOf("call-mute", "call-keypad", "call-speaker", "call-merge", "call-swap", "call-hang-up", "call-other-0").map { window.whole(it) })
+        apart(listOf("call.mute", "call.keypad", "call.audio", "call.merge", "call.swap", "call.end", "call-other-0").map { window.whole(it) })
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, canAdd = true)
         window.settle()
-        window.press("call-keypad")
-        apart("123456789*0#".map { window.whole("tone-$it") } + window.whole("call-keypad-close") + window.whole("call-hang-up"))
-        window.press("call-keypad-close")
-        window.whole("call-mute")
+        window.press("call.keypad")
+        apart(PhoneContract.tones.map { window.whole(it.slot.id) } + window.whole("call.keypad-close") + window.whole("call.end"))
+        window.press("call.keypad-close")
+        window.whole("call.mute")
     }
 
     @Test
@@ -230,13 +231,13 @@ class HeldSidewaysTest {
     @Test
     fun theConverterAndTheBasesAreBesideTheCalculatorsKeys() {
         val window = open { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
-        window.press("convert")
-        window.press("key-7")
-        val keys = listOf("key-7", "key-clear", "key-equals")
-        apart((keys + listOf("cat-Length", "cat-Data", "from-unit", "swap", "to-unit", "backspace")).map { window.whole(it) })
-        window.press("programmer")
-        window.press("key-7")
-        apart((keys + listOf("base-Hex", "base-Dec", "base-Oct", "base-Bin", "key-hex-f")).map { window.whole(it) })
+        window.press("tools.converter")
+        window.press("keypad.digit.7")
+        val keys = listOf("keypad.digit.7", "keypad.clear", "keypad.equals")
+        apart((keys + listOf("cat-Length", "cat-Data", "convert.from", "convert.swap", "convert.to", "tools.backspace")).map { window.whole(it) })
+        window.press("tools.programmer")
+        window.press("keypad.digit.7")
+        apart((keys + listOf("programmer.hex", "programmer.dec", "programmer.oct", "programmer.bin", "keypad.hex.f")).map { window.whole(it) })
     }
 
     @Test
@@ -255,7 +256,7 @@ class HeldSidewaysTest {
     @Test
     fun theDrawersNextPageDoesNotShowBehindTheButtons() {
         val window = open { LauncherView(LauncherModel(SampleCatalog(), LauncherClock { "09:41" to "Friday, 18 December" })) }
-        window.press("all-apps")
+        window.press("home.apps")
         assertTrue(window.shows("Browser"))
         val beside = window.find { it.text != null && it.isVisible && it.visibleBounds.right > page.right + 1f }
         assertEquals(emptyList(), beside)

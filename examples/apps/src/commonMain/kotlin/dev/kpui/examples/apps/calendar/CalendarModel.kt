@@ -18,7 +18,7 @@ import dev.kpui.examples.apps.PlatformAsker
 import dev.kpui.examples.apps.SavedFormat
 import dev.kpui.examples.apps.clock.ClockTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
-import java.io.IOException
+import dev.kpui.examples.platform.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -120,7 +120,7 @@ class CalendarModel(
     /** Whether the source has calendars that need no permission: the ones the app keeps itself. */
     private val hasOwn: () -> Boolean = { false },
     /** The calendars from the web, which are part of [source] too ([JoinedCalendars.withSubscriptions]); `null` where there are none. */
-    private val subscriptions: SubscribedCalendars? = null,
+    private val subscriptions: CalendarSubscriptions? = null,
     /** The birthdays of the contacts, part of [source] too ([JoinedCalendars.withBirthdays]); `null` where there are no contacts. */
     private val birthdays: BirthdayCalendar? = null,
     /** The public holidays, part of [source] too ([JoinedCalendars.withHolidays]); `null` where they are not offered. */
