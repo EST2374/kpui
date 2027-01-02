@@ -336,7 +336,7 @@ class CalendarSyncTest {
             tap("sign-in")
             assertTrue(window.shows("anna on localhost:8080") || window.shows("anna on http://localhost:8080"))
             phone.syncNow()
-            tap("account-back")
+            tap("back")
             assertTrue(window.shows("Dentist") && window.shows("Maths"))
             // What is new goes to the account's calendar, not to where the last one went.
             tap("new-event")

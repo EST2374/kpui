@@ -127,7 +127,7 @@ internal class BackupModel(private val settings: SettingsStore, private val save
 
 /** The page that saves a backup and brings one back. */
 internal class BackupView(val model: BackupModel) : View() {
-    private val themes = kpuiThemes(snackbars = true)
+    private val themes = kpuiThemes()
 
     override fun render(): Element = surface(themes) {
         val palette = theme.palette

@@ -155,7 +155,7 @@ class LinuxFiles(
     override suspend fun makeFolder(parent: String, name: String): String = onDisk {
         val clean = checkName(name)
         val dir = at(parent) / clean
-        if (files.exists(dir)) throw SaidException("\"$clean\" is there already")
+        if (files.exists(dir)) throw SaidException("“$clean” is there already")
         files.createDirectory(dir, mustCreate = true)
         pathOf(dir)
     }
@@ -164,7 +164,7 @@ class LinuxFiles(
         val clean = checkName(name)
         val from = at(path)
         val to = (from.parent ?: root) / clean
-        if (files.exists(to) && !to.toString().equals(from.toString(), ignoreCase = true)) throw SaidException("\"$clean\" is there already")
+        if (files.exists(to) && !to.toString().equals(from.toString(), ignoreCase = true)) throw SaidException("“$clean” is there already")
         files.atomicMove(from, to)
         pathOf(to)
     }
@@ -192,7 +192,7 @@ class LinuxFiles(
             try {
                 files.deleteRecursively(from)
             } catch (e: okio.IOException) {
-                throw SaidException("Copied, but could not remove \"${from.name}\"", e)
+                throw SaidException("Copied, but could not remove “${from.name}”", e)
             }
         }
         pathOf(to)
@@ -232,7 +232,7 @@ class LinuxFiles(
             files.write(info) { writeUtf8("$now\n$folder\n$size\n$path\n") }
         } catch (e: okio.IOException) {
             runCatching { files.delete(info) }
-            throw SaidException("\"${from.name}\" was not deleted, because the trash does not take it. If the storage is full, empty the trash first", e)
+            throw SaidException("“${from.name}” was not deleted, because the trash does not take it. If the storage is full, empty the trash first", e)
         }
         if (!moved(from, to)) moveByCopy(from, to, info)
         TrashedFile(id, path, folder, size, now)
@@ -258,10 +258,10 @@ class LinuxFiles(
         if (!files.exists(from)) return
         // What is in the trash and no longer in its place has its only copy there.
         if (files.listRecursively(to).any { !files.exists(from / it.toString().removePrefix(within(to))) }) {
-            throw SaidException("Some of \"${from.name}\" could not be deleted. All of it is in the trash")
+            throw SaidException("Some of “${from.name}” could not be deleted. All of it is in the trash")
         }
         takeBack()
-        throw SaidException("Could not delete \"${from.name}\"")
+        throw SaidException("Could not delete “${from.name}”")
     }
 
     // As far as that goes: what cannot be deleted stays, and with it the folders it is in.
@@ -285,7 +285,7 @@ class LinuxFiles(
         val parent = at(file.from.substringBeforeLast('/', ""))
         files.createDirectories(parent)
         val to = free(parent, file.name)
-        if (!moved(trash / file.id, to)) throw SaidException("Could not restore \"${file.name}\"")
+        if (!moved(trash / file.id, to)) throw SaidException("Could not restore “${file.name}”")
         runCatching { files.delete(trash / "${file.id}.info") }
         pathOf(to)
     }
@@ -303,22 +303,22 @@ class LinuxFiles(
         // program from writing. Where little is free already, a small archive still may take some.
         val spare = minOf(SPARE_ROOM, room(folder) / 2)
         fun leaveRoom() {
-            if (room(folder) < spare) throw SaidException("\"${archive.name}\" is too large: unpacked, it would leave too little free space")
+            if (room(folder) < spare) throw SaidException("“${archive.name}” is too large: unpacked, it would leave too little free space")
         }
         try {
             val zip = try {
                 files.openZip(archive)
             } catch (e: okio.IOException) {
-                throw SaidException("\"${archive.name}\" is no zip file this app can open", e)
+                throw SaidException("“${archive.name}” is no zip file this app can open", e)
             }
             var entries = 0
             for (entry in zip.listRecursively("/".toPath())) {
                 coroutineContext.ensureActive()
-                if (++entries > mostEntries) throw SaidException("\"${archive.name}\" holds more than $mostEntries files, too many to unpack")
+                if (++entries > mostEntries) throw SaidException("“${archive.name}” holds more than $mostEntries files, too many to unpack")
                 leaveRoom()
                 // "Zip slip": a name with ../ in it must not write outside the folder. Okio resolves
                 // such a name inside the zip's root already; should one get through, it is refused.
-                if (entry.segments.any { it == ".." }) throw SaidException("\"${archive.name}\" holds a file outside its folder")
+                if (entry.segments.any { it == ".." }) throw SaidException("“${archive.name}” holds a file outside its folder, so it was not unpacked")
                 val to = folder / entry.toString().removePrefix("/")
                 val found = zip.metadataOrNull(entry) ?: continue
                 if (found.isDirectory) {
@@ -344,7 +344,7 @@ class LinuxFiles(
                 }
                 found.lastModifiedAtMillis?.takeIf { it > 0 }?.let { setModified(to, it) }
             }
-            if (entries == 0) throw SaidException("\"${archive.name}\" is no zip file this app can open")
+            if (entries == 0) throw SaidException("“${archive.name}” is no zip file this app can open")
         } catch (e: Exception) {
             // What was unpacked of it goes; why it failed (a full storage, say) is said as it is.
             runCatching { files.deleteRecursively(folder) }
@@ -368,7 +368,7 @@ class LinuxFiles(
     private fun checkName(name: String): String {
         val clean = name.trim()
         if (clean.isEmpty()) throw SaidException("A name cannot be empty")
-        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain \"/\"")
+        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain “/”")
         return clean
     }
 

@@ -7,8 +7,12 @@ import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.avatar
 import dev.kpui.examples.apps.cover
+import dev.kpui.examples.apps.noMatchWords
+import dev.kpui.examples.apps.searchPill
+import dev.kpui.examples.apps.tickCorners
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlinx.coroutines.Job
@@ -60,7 +64,7 @@ internal object LauncherColors {
  * up from the bottom is round at its top by [Panel].
  */
 internal object LauncherShape {
-    /** A panel over the home screen: a dialog, an open folder, a tile of the kids mode, a sheet's top. */
+    /** A panel over the home screen: a dialog, an open folder, a tile of the kids mode. */
     const val Panel = 28f
 
     /** A row, a card, a field or a button in a panel, in a sheet or in the bar of the edit mode. */
@@ -578,7 +582,7 @@ class LauncherView(
                     appGlyph(app, 40.px)
                     text(app.label) { size(15.px); flex1(); minW(0.px); ellipsis() }
                     div {
-                        size(22.px); roundedFull(); flexNone()
+                        size(22.px); tickCorners(22f); flexNone()
                         if (on) bg(KidsGreen) else border(2.px, Color.White.withAlpha(0.4f))
                     }
                 }
@@ -1340,6 +1344,8 @@ class LauncherView(
         if (upright) {
             top(Fraction(0.5f)); mt((-long / 2).px); w(wide.px); h(long.px); cursor(Cursor.ResizeHorizontal)
             if (edge == WidgetEdge.Left) left((-HANDLE_REACH).px) else right((-HANDLE_REACH).px)
+            // A widget as wide as the page has these where Android's back gesture starts.
+            systemGestureExclusion()
         } else {
             left(Fraction(0.5f)); ml((-long / 2).px); w(long.px); h(wide.px); cursor(Cursor.ResizeVertical)
             if (edge == WidgetEdge.Top) top((-HANDLE_REACH).px) else bottom((-HANDLE_REACH).px)
@@ -1683,11 +1689,12 @@ class LauncherView(
         underDropBar()
         control()
         onKey("enter") { model.launchFirstMatch() }
-        textField(model.query, placeholder = "Search apps", style = {
-            includeComposition(); flex1(); h(44.px); px(18.px); roundedFull()
+        // Back closes the drawer, and the search with it.
+        searchPill(model.query, "Search apps", "drawer-search", backEmpties = false, style = { flex1(); minW(0.px) }, field = {
             // A command is run as it was typed: no keyboard makes "of" out of its "df".
             literal(model.typedCommand != null)
-            bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
+            // Over a wallpaper there is no page to float over: the pill lets it through, without an edge.
+            roundedFull(); shadowNone(); bg(Color.White.withAlpha(0.14f)); border(0.px, Color.Transparent)
             textColor(Color.White); placeholderColor(Color.White.withAlpha(0.6f))
         }) { model.search(it) }
     }
@@ -1709,9 +1716,9 @@ class LauncherView(
                     is SearchResult.Device -> "" to result.value.label
                     is SearchResult.Person -> "" to result.contact.name
                     is SearchResult.AllowContacts -> "+" to "Find contacts too: allow access"
-                    is SearchResult.Settings -> "⚙" to result.page.label
+                    is SearchResult.Settings -> "" to result.page.label
                     // Says who gets the words before they are sent.
-                    is SearchResult.Web -> "↗" to when (val engine = model.settings.searchEngine) {
+                    is SearchResult.Web -> "" to when (val engine = model.settings.searchEngine) {
                         SearchEngine.Phone -> "Search the web for “${result.query}”"
                         else -> "Search ${engine.label} for “${result.query}”"
                     }
@@ -1725,6 +1732,8 @@ class LauncherView(
                     avatar(result.contact.name, result.contact.hue, 24.px).ml((-2).px).mr((-2).px)
                 } else if (result is SearchResult.Device) {
                     icon(AppIcons.Copy) { size(18.px); mr(2.px); stroke(1.8f); color(Color.White.withAlpha(0.7f)); flexNone() }
+                } else if (result is SearchResult.Settings || result is SearchResult.Web) {
+                    icon(if (result is SearchResult.Web) AppIcons.Outgoing else SlidersIcon) { size(18.px); mr(2.px); stroke(1.8f); color(Color.White.withAlpha(0.7f)); flexNone() }
                 } else {
                     text(mark) { w(20.px); color(Color.White.withAlpha(0.7f)); size(16.px) }
                 }
@@ -1799,7 +1808,7 @@ class LauncherView(
             if (apps.isEmpty() && model.query.isNotBlank()) {
                 div {
                     flex1(); col(); itemsCenter(); py(48.px)
-                    text("No apps match “${model.query.trim()}”") { color(Color.White.withAlpha(0.75f)) }
+                    text(noMatchWords("app")) { color(Color.White.withAlpha(0.75f)) }
                 }
             }
             child("strip", { drawerStrip }) {
@@ -1957,7 +1966,7 @@ class LauncherView(
         id("widget-picker"); role(Role.Dialog); label("Widgets")
         maxH((windowSize().height * 0.75f).px)
         col(); gap(10.px); p(20.px); pb((20f + SystemAppearance.safeArea.bottom).px)
-        roundedT(LauncherShape.Panel.px); bg(LauncherColors.Sheet); textColor(Color.White)
+        sheetCorners(); bg(LauncherColors.Sheet); textColor(Color.White)
         shadow(Color.Black.withAlpha(0.5f), 24.px)
         val shownApp = model.widgetPickerApp
         div {
@@ -2677,27 +2686,27 @@ class LauncherView(
     private fun ink(dark: Boolean): Color = if (dark) rgb(0x1B1B1F) else Color.White
 
     private companion object {
-        const val ChevronUp = "M5 15l7-7 7 7"
+        const val ChevronUp = AppIcons.ChevronUp
         /** The height under which a window wider than high gets the side-by-side home screen. */
         const val LANDSCAPE_MAX_HEIGHT = 520f
         const val LANDSCAPE_DOCK_WIDTH = 72f
         /** Wider than the dock ever gets, so that its slots count as one line of a grid. */
         const val DOCK_LINE = LauncherModel.MAX_DOCK_SIZE + 1
-        const val BackIcon = "M15 5l-7 7 7 7"
+        const val BackIcon = AppIcons.Back
         const val HomeIcon = "M4 11l8-7 8 7M6 9.5V20h12V9.5"
         const val DockIcon = "M6 3h12v18H6zM9 17h6"
         const val InfoIcon = "M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18zM12 11v6M12 7.5V8"
         const val CardIcon = "M7 21h10a2 2 0 0 0 2-2V8l-5-5H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2zM9 7v3M12 7v3"
-        const val PlusIcon = "M12 5v14M5 12h14"
+        const val PlusIcon = AppIcons.Plus
         const val WidgetsIcon = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
         const val PauseIcon = "M9 5v14M15 5v14"
         const val PlayIcon = "M8 5l11 7-11 7z"
         const val MinusIcon = "M6 12h12"
         const val CloseIcon = "M6 6l12 12M18 6L6 18"
         const val CheckIcon = "M5 12.5l4.5 4.5L19 7"
-        const val TrashIcon = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+        const val TrashIcon = AppIcons.Trash
         const val WallpaperIcon = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"
-        const val SlidersIcon = "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"
+        const val SlidersIcon = AppIcons.Settings
 
         /** The badges' red, as on Android's own launchers. */
         val BadgeColor = rgb(0xE5453A)

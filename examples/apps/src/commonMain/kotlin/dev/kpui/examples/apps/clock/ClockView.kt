@@ -1,6 +1,14 @@
 package dev.kpui.examples.apps.clock
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.bareRow
+import dev.kpui.examples.apps.withAppRows
+import dev.kpui.examples.apps.toggleItem
+import dev.kpui.examples.apps.barButton
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.groupHeading
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.Access
@@ -9,8 +17,12 @@ import dev.kpui.examples.apps.FeedbackButton
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.discardChanges
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.navigationBeside
+import dev.kpui.examples.apps.navigationFrame
 import dev.kpui.examples.apps.pageColumn
+import dev.kpui.examples.apps.saidBar
 import dev.kpui.examples.apps.withAppNavigation
 import dev.kpui.examples.apps.digits
 import dev.kpui.examples.apps.drop
@@ -18,6 +30,8 @@ import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.noMatch
+import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.platform.Zone
 import dev.kpui.examples.platform.name
 import dev.kpui.examples.platform.wall
@@ -28,7 +42,7 @@ import kotlin.math.sin
 
 /** The clock's light and dark theme, starting in [mode]: the default apps' look and green. */
 fun clockThemes(mode: ThemeMode = ThemeMode.System): Themes =
-    kpuiThemes(mode, style = { it.withAppNavigation().withClockDial() })
+    kpuiThemes(mode, snackbars = true, style = { it.withAppNavigation().withAppRows(title = 16f, height = 52f).withClockDial() })
 
 /** The time picker's chosen part as a drop, the apps' shape. */
 private fun Theme.withClockDial(): Theme = styled {
@@ -41,8 +55,8 @@ object ClockIcons {
     const val Globe = "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM3.5 12h17M12 3.5c2.5 2.4 3.5 5.2 3.5 8.5s-1 6.1-3.5 8.5c-2.5-2.4-3.5-5.2-3.5-8.5s1-6.1 3.5-8.5z"
     const val Stopwatch = "M12 7.5a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM12 14V11M10 3.5h4M12 3.5v4M18 7l1.5-1.5"
     const val Hourglass = "M7 3.5h10M7 20.5h10M8 3.5c0 4 8 5 8 8.5s-8 4.5-8 8.5M16 3.5c0 4-8 5-8 8.5s8 4.5 8 8.5"
-    const val Close = "M6 6l12 12M18 6 6 18"
-    const val Chevron = "M9 5l7 7-7 7"
+    const val Close = AppIcons.Close
+    const val Chevron = AppIcons.Chevron
 }
 
 /**
@@ -90,6 +104,7 @@ class ClockView(
                 ClockScreen.AddCity -> { pageColumn(); addCity() }
             }
         }
+        saidBar(model.said)
     }
 
     /** Closes the alarm's editor without saving; one with something changed asks first. */
@@ -102,32 +117,18 @@ class ClockView(
         else asking = discardChanges(if (model.draftIsNew) "The new alarm is not saved yet." else "What you changed is not saved yet.") { leave() }
     }
 
-    /**
-     * The four pages: over a bar at the foot of a phone held upright, and beside a rail wherever the
-     * window is low or wide, where a bar would cost height and be far from the hand.
-     */
-    private fun Div.pages() {
-        val beside = navigationBeside()
-        if (beside) {
-            row()
-            // Held sideways there is no height for a button that only widens the rail.
-            val wide = railExpanded && !heldSideways()
-            navigationRail(wide, onExpandedChange = if (heldSideways()) null else { it -> railExpanded = it }) { tabs() }
-        }
+    /** The four pages and their tabs. */
+    private fun Div.pages() = navigationFrame(railExpanded, onWide = { railExpanded = it }, tabs = { tabs() }) {
         div {
-            col(); flex1(); minW(0.px); minH(0.px)
-            div {
-                // In the middle of what the rail leaves, as `pageColumn` has it for a whole window.
-                col(); flex1(); minH(0.px); w(100.percent); maxW(720.px); mxAuto()
-                when (model.tab) {
-                    ClockTab.Alarms -> alarmsPage()
-                    ClockTab.World -> worldPage()
-                    ClockTab.Stopwatch -> stopwatchPage()
-                    ClockTab.Timer -> timerPage()
-                }
+            // In the middle of what the rail leaves, as `pageColumn` has it for a whole window.
+            col(); flex1(); minH(0.px); w(100.percent); maxW(720.px); mxAuto()
+            when (model.tab) {
+                ClockTab.Alarms -> alarmsPage()
+                ClockTab.World -> worldPage()
+                ClockTab.Stopwatch -> stopwatchPage()
+                ClockTab.Timer -> timerPage()
             }
         }
-        if (!beside) navigationBar { tabs() }
     }
 
     private fun Div.tabs() {
@@ -147,16 +148,8 @@ class ClockView(
         topTitle(title)
         topActions {
             child(feedback)
-            if (action != null) roundButton(action.first, AppIcons.Plus, "Add") { action.second() }
+            if (action != null) barButton(action.first, AppIcons.Plus, "Add") { action.second() }
         }
-    }
-
-    private fun ParentElement.roundButton(key: String, path: String, label: String, onTap: () -> Unit) = div {
-        id(key); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-        label(label)
-        active { bg(theme.palette.surfacePressed) }
-        onClick { onTap() }
-        icon(path) { size(24.px); stroke(1.8f) }
     }
 
     /** Asks for the notifications as soon as something would ring without them ([rings]). */
@@ -165,7 +158,7 @@ class ClockView(
         val forGood = access.access == Access.DeniedForGood
         if (!rings || !forGood && access.access != Access.Denied) return
         div {
-            id("clock-notifications"); row(); itemsCenter(); gap(8.px); mx(12.px); mb(12.px); pl(16.px); pr(6.px); py(8.px); flexNone()
+            id("clock-notifications"); row(); itemsCenter(); gap(8.px); mx(CARD_EDGE.px); mb(CARD_GAP.px); pl(16.px); pr(6.px); py(8.px); flexNone()
             drop(theme.palette.surface, 14f)
             text("Allow notifications. Without them nothing shows on the screen to stop what rings.") { flex1(); minW(0.px); size(14.px) }
             button(if (forGood) "Settings" else "Allow", ButtonVariant.Ghost) { id("clock-allow"); onClick { access.request() } }
@@ -189,8 +182,8 @@ class ClockView(
         val palette = theme.palette
         val next = model.nextAlarm
         val top = topNotices(room) {
-            whatsNew { mx(12.px); mb(12.px) }
-            moving { mx(12.px); mb(12.px) }
+            whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+            moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             notificationsNotice(rings = next != null)
         }
         val until = next?.let { untilText(model.now, it.second) } ?: "No alarm is on"
@@ -198,11 +191,7 @@ class ClockView(
         val linked = model.linkedAlarms
         if (alarms.isEmpty() && linked.isEmpty()) {
             text(until) { px(20.px); pt(top); pb(12.px); size(14.px); color(palette.textMuted) }
-            div {
-                col(); flex1(); center(); gap(12.px); px(32.px)
-                icon(ClockIcons.Alarm) { size(48.px); stroke(1.5f); color(palette.textMuted) }
-                text("No alarms yet. The + adds one.") { size(15.px); color(palette.textMuted) }
-            }
+            div { emptyPage("No alarms yet.", "The + adds one.", ClockIcons.Alarm) }
             return
         }
         // The calendar's alarms under a heading of their own, after the clock's; the time until
@@ -214,16 +203,13 @@ class ClockView(
                 val it = at - 1
                 if (it < 0) "until" else if (it < alarms.size) alarms[it].id else if (it == alarms.size) "linked" else linked[it - alarms.size - 1].id
             },
-            estimatedHeight = 92.px, block = { id("alarms"); flex1(); fadeFoot(); px(12.px); pt(top); scrollPadding(top = top) },
+            estimatedHeight = 92.px, block = { id("alarms"); flex1(); fadeFoot(); px(CARD_EDGE.px); pt(top); scrollPadding(top = top) },
         ) { at ->
             val index = at - 1
             when {
                 index < 0 -> text(until) { px(8.px); pb(12.px); size(14.px); color(palette.textMuted) }
                 index < alarms.size -> alarmRow(alarms[index])
-                index == alarms.size -> {
-                    px(8.px); pt(12.px); pb(8.px)
-                    text("From the calendar") { size(13.px); weight(FontWeight.Medium); color(palette.textMuted) }
-                }
+                index == alarms.size -> groupHeading("From the calendar", inset = 12f)
                 else -> linkedRow(linked[index - alarms.size - 1])
             }
         }
@@ -232,8 +218,8 @@ class ClockView(
     private fun Div.alarmRow(alarm: Alarm) {
         val palette = theme.palette
         div {
-            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(14.px); cursorPointer()
-            drop(palette.surface, 20f)
+            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(CARD_GAP.px); px(16.px); py(14.px); cursorPointer()
+            drop(palette.surface, 20f); asButton()
             active { bg(palette.surfacePressed) }
             onClick { model.edit(alarm) }
             // An alarm that is off is still read and tapped: its thin, large time is paler than one
@@ -258,10 +244,10 @@ class ClockView(
         val palette = theme.palette
         val open = model.openLinked
         div {
-            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(12.px)
+            id("alarm-${alarm.id}"); row(); itemsCenter(); gap(12.px); mb(CARD_GAP.px); px(16.px); py(12.px)
             drop(palette.surface, 20f)
             if (open != null) {
-                cursorPointer()
+                cursorPointer(); asButton()
                 active { bg(palette.surfacePressed) }
                 onClick { open(alarm.link) }
             }
@@ -296,18 +282,9 @@ class ClockView(
     private fun Div.editor(alarm: Alarm) = underTop(height = HEADER.px, bar = { editorBar() }) { room -> editorBody(alarm, room) }
 
     private fun Div.editorBar() {
-        val palette = theme.palette
         div {
             row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-            topHeading(back = {
-                div {
-                    id("edit-cancel"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                    label("Cancel")
-                    active { bg(palette.surfacePressed) }
-                    onClick { leaveEditor() }
-                    icon(ClockIcons.Close) { size(22.px); stroke(2f) }
-                }
-            }) { text(if (model.draftIsNew) "New alarm" else "Edit alarm") { size(20.px); ellipsis() } }
+            topHeading(back = { barButton("edit-cancel", ClockIcons.Close, "Cancel") { leaveEditor() } }) { text(if (model.draftIsNew) "New alarm" else "Edit alarm") { ellipsis() } }
             // The page's one way on: filled, or it reads as switched off beside the bold title.
             button("Save", ButtonVariant.Primary) { id("edit-save"); onClick { pickingMinutes = false; model.saveDraft() } }
         }
@@ -344,31 +321,22 @@ class ClockView(
                 model.changeDraft { it.copy(label = text.replace('\n', ' ').replace('\t', ' ')) }
             }
             settingRow("edit-sound", "Sound", model.soundName(alarm.sound)) { model.pickSound() }
-            div {
-                // The whole row takes the tap, as a settings row does; the switch keeps its own for the keyboard.
-                id("edit-vibrate-row"); row(); itemsCenter(); h(52.px); cursorPointer()
-                onClick { model.changeDraft { it.copy(vibrate = !it.vibrate) } }
-                text("Vibrate") { flex1(); size(16.px) }
-                switch(alarm.vibrate, style = { id("edit-vibrate") }) { on -> model.changeDraft { it.copy(vibrate = on) } }
-            }
+            toggleItem("edit-vibrate-row", "edit-vibrate", "Vibrate", alarm.vibrate, style = { bareRow() }) { on -> model.changeDraft { it.copy(vibrate = on) } }
             if (!model.draftIsNew) {
-                button("Delete alarm", ButtonVariant.Ghost) { id("edit-delete"); onClick {
+                deleteButton("Delete alarm", "edit-delete") {
                     pickingMinutes = false
                     asking = Confirmation("Delete this alarm?", "It will not ring again.", "Delete") { model.deleteDraft() }
-                } }
+                }
             }
         }
     }
 
-    private fun ParentElement.settingRow(key: String, label: String, value: String, onTap: () -> Unit) = div {
-        id(key); row(); itemsCenter(); h(52.px); cursorPointer(); rounded(12.px)
-        active { bg(theme.palette.surfacePressed) }
-        onClick { onTap() }
-        text(label) { flex1(); size(16.px) }
-        text(value) { size(15.px); color(theme.palette.accent); ellipsis() }
-        // It opens a list to choose from.
-        icon(ClockIcons.Chevron) { size(18.px); stroke(2f); color(theme.palette.textMuted); flexNone(); ml(4.px) }
-    }
+    private fun ParentElement.settingRow(key: String, label: String, value: String, onTap: () -> Unit) =
+        listItem(label, style = { id(key); bareRow(gap = 4f) }, onClick = onTap) {
+            text(value) { maxW(220.px); size(15.px); color(theme.palette.accent); ellipsis() }
+            // It opens a list to choose from.
+            icon(ClockIcons.Chevron) { size(18.px); stroke(2f); color(theme.palette.textMuted); flexNone() }
+        }
 
     private fun ParentElement.daysRow(alarm: Alarm) = div {
         id("edit-days"); row(); justifyBetween()
@@ -376,7 +344,7 @@ class ClockView(
             val on = alarm.ringsOn(day)
             div {
                 id("day-$day"); w(40.px); h(40.px); row(); center(); roundedFull(); cursorPointer()
-                label(WEEKDAY_SHORT[day])
+                asButton(WEEKDAY_SHORT[day]); selected(on)
                 if (on) bg(theme.palette.accent) else border(1.px, theme.palette.border)
                 onClick { model.changeDraft { it.copy(days = it.days xor (1 shl day)) } }
                 text(WEEKDAY_LETTER[day]) { size(14.px); weight(FontWeight.Medium); color(if (on) theme.palette.onAccent else theme.palette.text) }
@@ -404,10 +372,10 @@ class ClockView(
         if (cities.isEmpty()) {
             // The room is a box of its own: `here` has a padding at its top, which would take its place.
             div { col(); flexNone(); pt(room); div { here() } }
-            text("Tap + to add a city.") { px(20.px); size(15.px); color(palette.textMuted) }
+            div { emptyPage("No other cities yet.", "The + adds one.", ClockIcons.Globe) }
             return
         }
-        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); fadeFoot(); px(12.px); pt(room); scrollPadding(top = room) }) { index ->
+        list(count = cities.size + 1, key = { if (it == 0) "here" else cities[it - 1] }, estimatedHeight = 80.px, block = { id("cities"); flex1(); fadeFoot(); px(CARD_EDGE.px); pt(room); scrollPadding(top = room) }) { index ->
             if (index == 0) here() else cityRow(cities[index - 1])
         }
     }
@@ -426,9 +394,14 @@ class ClockView(
         }
         val minutes = ((now + zone.getOffset(now)).mod(86_400_000L) / 60_000L).toInt()
         div {
-            id("city-$id"); row(); itemsCenter(); gap(12.px); mb(8.px); px(16.px); py(14.px); cursorPointer()
-            drop(palette.surface, 20f)
+            id("city-$id"); row(); itemsCenter(); gap(12.px); mb(CARD_GAP.px); px(16.px); py(14.px); cursorPointer()
+            drop(palette.surface, 20f); asButton()
+            active { bg(palette.surfacePressed) }
+            // There is one thing to do with a city, so a tap offers it as a held finger does, and a
+            // mouse with either button.
+            onClick { cityMenu = id }
             onLongPress { cityMenu = id }
+            onContextMenu { cityMenu = id }
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(ClockModel.cityName(id)) { size(17.px); ellipsis() }
@@ -456,44 +429,31 @@ class ClockView(
     private fun dayText(millis: Long, zone: Zone): String {
         val day = dayNumberIn(millis, zone)
         val date = CalendarDate.ofEpochDay(day)
-        val weekday = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[Alarm.weekdayOf(day)]
-        val month = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[date.month - 1]
+        val weekday = DateNames.English.weekdays[Alarm.weekdayOf(day)]
+        val month = DateNames.English.months[date.month - 1]
         return "$weekday, ${date.day} $month"
     }
 
     private fun Div.addCity() = underTop(height = HEADER.px, bar = { cityBar() }) { room -> cityList(room) }
 
     private fun Div.cityBar() {
-        val palette = theme.palette
         div {
             row(); itemsCenter(); h(60.px); px(12.px); gap(8.px); flexNone()
-            topActions {
-                div {
-                    id("city-back"); w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer()
-                    label("Back")
-                    active { bg(palette.surfacePressed) }
-                    onClick { model.nav.pop() }
-                    icon(AppIcons.Back) { size(22.px); stroke(2f) }
-                }
-            }
-            textField(model.cityQuery, placeholder = "Search a city", style = { id("city-search"); includeComposition(); flex1(); autoFocus() }) { model.cityQuery = it }
+            topActions { barButton("city-back", AppIcons.Back, "Back") { model.nav.pop() } }
+            searchPill(model.cityQuery, "Search cities", "city-search", backEmpties = false, style = { flex1(); minW(0.px) }, field = { autoFocus() }) { model.cityQuery = it }
         }
     }
 
     private fun Div.cityList(room: Px) {
         val palette = theme.palette
         val found = model.foundCities
+        if (found.isEmpty()) {
+            div { pt(room); noMatch("city") }
+            return
+        }
         list(count = found.size, key = { found[it] }, estimatedHeight = 56.px, block = { id("city-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
             val id = found[index]
-            div {
-                id("add-$id"); row(); itemsCenter(); h(56.px); px(20.px); cursorPointer()
-                active { bg(palette.surfacePressed) }
-                onClick { model.addCity(id) }
-                div {
-                    col(); flex1(); minW(0.px)
-                    text(ClockModel.cityName(id)) { size(16.px); ellipsis() }
-                    text(id.substringBefore('/')) { size(12.px); color(palette.textMuted) }
-                }
+            listItem(ClockModel.cityName(id), id.substringBefore('/'), style = { id("add-$id"); h(56.px); px(20.px); bg(Color.Transparent) }, onClick = { model.addCity(id) }) {
                 val zone = zoneNamed(id)
                 val minutes = ((model.now + zone.getOffset(model.now)).mod(86_400_000L) / 60_000L).toInt()
                 text(model.timeText(minutes / 60, minutes % 60)) { size(15.px); color(palette.textMuted) }
@@ -547,7 +507,7 @@ class ClockView(
         val palette = theme.palette
         id(key); flex1(); h(60.px); row(); center()
         // Also while it is off: a screen reader then says that it is there and cannot be used yet.
-        role(Role.Button); label(label); enabled(enabled)
+        asButton(label); enabled(enabled)
         // Off is neutral, as the components' disabled buttons are, not a faded accent with
         // text that no longer reads on it.
         drop(if (!enabled) palette.track else if (primary) palette.accent else palette.surface, 22f)
@@ -647,7 +607,7 @@ class ClockView(
                     for (key in row) {
                         div {
                             id("timer-key-$key"); flex1(); row(); center(); roundedFull(); cursorPointer()
-                            label(if (key == "⌫") "Delete" else key)
+                            asButton(if (key == "⌫") "Delete" else key)
                             active { bg(palette.surfacePressed) }
                             onClick { model.timerKey(key) }
                             if (key == "⌫") icon(AppIcons.Backspace) { size(26.px); stroke(1.8f) }
@@ -729,7 +689,7 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
             val (second, secondLabel) = if (ringing is Ringing.AlarmRings) "ring-snooze" to "Snooze" else "ring-more" to "+1 min"
             div {
                 id(second); flex1(); h(64.px); row(); center(); cursorPointer()
-                label(secondLabel)
+                asButton(secondLabel)
                 drop(palette.surface, 24f)
                 active { opacity(0.8f) }
                 onClick { if (ringing is Ringing.AlarmRings) model.snooze() else model.timerAddMinute() }
@@ -738,7 +698,7 @@ private fun Div.ringingScreen(model: ClockModel, ringing: Ringing) {
             div {
                 id("ring-dismiss"); flex1(); h(64.px); row(); center(); cursorPointer()
                 val label = if (ringing is Ringing.AlarmRings) "Dismiss" else "Stop"
-                label(label)
+                asButton(label)
                 drop(palette.accent, 24f)
                 active { opacity(0.8f) }
                 onClick { model.dismiss() }

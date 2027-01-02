@@ -22,6 +22,7 @@ import dev.kpui.examples.apps.launcher.launcherThemes
 import dev.kpui.examples.apps.maps.mapsThemes
 import dev.kpui.examples.apps.messages.messagesThemes
 import dev.kpui.examples.apps.pdf.pdfThemes
+import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.LookView
 import dev.kpui.examples.apps.settings.SettingsModel
@@ -54,7 +55,7 @@ class LookTest {
     private fun everyTheme(mode: ThemeMode): Map<String, Themes> = mapOf(
         "kpui" to kpuiThemes(mode), "calculator" to calculatorThemes(mode), "chat" to chatThemes(mode), "photos" to galleryThemes(mode),
         "maps" to mapsThemes(mode), "messages" to messagesThemes(mode), "pdf" to pdfThemes(mode),
-        "settings" to settingsThemes(mode),
+        "settings" to settingsThemes(mode), "phone" to phoneThemes(mode),
     )
 
     private fun contrast(a: Color, b: Color): Double {
@@ -117,6 +118,54 @@ class LookTest {
             )
             for ((where, value) in pairs) assertTrue(value >= 4.5, "$name, $where: $value")
         }
+    }
+
+    /** docs/LOOK.md, "Colour": who goes from the phone app to the messages stays on one ground. */
+    @Test
+    fun theAppsStandOnOneGround() {
+        // The music player has window colours of its own.
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) for ((app, themes) in everyTheme(mode) - "music") {
+            val its = themes.current.palette
+            val suite = kpuiThemes(mode).current.palette
+            assertEquals(suite.window, its.window, "$app's window, $mode")
+            assertEquals(suite.surface, its.surface, "$app's surface, $mode")
+            assertEquals(suite.text, its.text, "$app's text, $mode")
+            assertEquals(suite.danger, its.danger, "$app's red, $mode")
+        }
+        assertEquals(rgb(0xF4F4F2), kpuiThemes(ThemeMode.Light).current.palette.window)
+        assertEquals(rgb(0x111111), kpuiThemes(ThemeMode.Dark).current.palette.window)
+    }
+
+    /** docs/DESIGN-STANDARDS.md, section 2: what is written straight on the page as well as on a card. */
+    @Test
+    fun theWordsOfEveryAppCanBeReadOnItsPageAndItsCards() {
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) for ((app, themes) in everyTheme(mode) - "music") {
+            val its = themes.current.palette
+            val pairs = listOf("text" to its.text, "muted" to its.textMuted, "accent" to its.accent, "danger" to its.danger).flatMap { (name, color) ->
+                listOf("$name on the window" to contrast(color, its.window), "$name on a card" to contrast(color, its.surface))
+            } + listOf("on the accent" to contrast(its.onAccent, its.accent), "on the danger" to contrast(its.onDanger, its.danger))
+            for ((what, value) in pairs) assertTrue(value >= 4.5, "$app, $mode, $what: $value")
+        }
+    }
+
+    /** What an app says for a few seconds looks the same in all of them. */
+    @Test
+    fun everyAppSaysWhatHappenedInTheSameBar() {
+        for (mode in listOf(ThemeMode.Light, ThemeMode.Dark)) for ((app, themes) in everyTheme(mode) - "music") {
+            val open = HeadlessWindow(390, 200, clock = VirtualClock()) { SaidOnce(themes) }
+            try {
+                val drawn = open.coloursIn(open.boundsOf("snackbar"))
+                val ground = if (mode == ThemeMode.Dark) rgb(0x2C2C2C) else rgb(0x222222)
+                assertEquals(ground.drawn, drawn.maxBy { it.value }.key, "$app's bar, $mode")
+                assertTrue(KpuiGreen.Dark.drawn in drawn, "$app's \"Undo\", $mode")
+            } finally {
+                open.dispose()
+            }
+        }
+    }
+
+    private class SaidOnce(private val themes: Themes) : View() {
+        override fun render(): Element = surface(themes) { snackbar("Moved to the trash", action = "Undo") }
     }
 
     @Test

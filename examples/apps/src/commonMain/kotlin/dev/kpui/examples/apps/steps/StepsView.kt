@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.steps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.deleteButton
+import dev.kpui.examples.apps.barButton
 import dev.kpui.examples.apps.accessRoom
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
@@ -76,12 +78,12 @@ class StepsView(
         div {
             // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
             row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-            if (onBack == null) topTitle("Steps") else topHeading(back = { roundButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
-                text("Steps") { size(20.px); weight(FontWeight.Medium) }
+            if (onBack == null) topTitle("Steps") else topHeading(back = { barButton("steps-back", AppIcons.Back, "Back") { onBack() } }) {
+                text("Steps")
             }
             if (onBack == null || model.hasSensor) topActions {
                 if (onBack == null) child(feedback)
-                if (model.hasSensor) roundButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
+                if (model.hasSensor) barButton("settings", HealthIcons.Settings, "Settings") { model.nav.push(StepsScreen.Settings) }
             }
         }
     }) { room -> dayBody(room) }
@@ -249,11 +251,8 @@ class StepsView(
                 text("Your steps are kept on this phone only. kpui sends them nowhere, and uninstalling the app deletes them.") {
                     size(14.px); color(palette.textMuted)
                 }
-                button("Delete all steps", ButtonVariant.Ghost) {
-                    id("delete"); h(44.px); selfStart(); mt(8.px); textColor(palette.danger)
-                    onClick {
-                        asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
-                    }
+                deleteButton("Delete all steps", "delete", style = { selfStart(); mt(8.px) }) {
+                    asking = Confirmation("Delete all steps?", "Every day counted so far is gone for good.", "Delete") { model.deleteAll() }
                 }
             }
         } }

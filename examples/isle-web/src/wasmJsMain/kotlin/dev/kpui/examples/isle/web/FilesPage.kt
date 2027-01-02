@@ -105,6 +105,8 @@ internal class FilesPage(private val folders: DiskFolders = diskFolders(), priva
             return true
         }
 
+        override val canShare: Boolean get() = true
+
         override fun share(items: List<FileItem>) {
             launch {
                 runCatching {

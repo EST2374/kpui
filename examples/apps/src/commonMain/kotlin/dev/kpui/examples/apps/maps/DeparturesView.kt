@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
+import dev.kpui.examples.apps.sheetCorners
 import dev.kpui.examples.apps.AppIcons
 
 /**
@@ -16,7 +18,7 @@ internal class DeparturesPanel(private val model: MapsModel) {
         val palette = theme.palette
         val followed = departures.followed
         id("place-card")
-        rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
+        sheetCorners(); bg(palette.surface); shadowLg(); overflowHidden()
         div {
             id("stop-header"); col(); flexNone(); px(16.px); pt(8.px); pb(8.px); borderB(1.px); borderColor(palette.border)
             div { w(36.px); h(4.px); roundedFull(); selfCenter(); flexNone(); mb(4.px); bg(palette.borderStrong) }
@@ -97,7 +99,10 @@ internal class DeparturesPanel(private val model: MapsModel) {
         val coming = departures.coming
         val note = departures.note
         if (coming.isEmpty()) {
-            message(if (departures.loading) "Looking up what leaves here..." else note ?: "These have all left. Refresh for the next ones.")
+            if (departures.loading) div {
+                flexNone(); liveRegion()
+                loadingRows("Looking up what leaves here", lead = BADGE_WIDTH.px) { gap(10.px); px(16.px); h(LOADING_ROW.px) }
+            } else message(note ?: "These have all left. Refresh for the next ones.")
             return
         }
         // What was there stays when nothing newer came.
@@ -114,7 +119,7 @@ internal class DeparturesPanel(private val model: MapsModel) {
                 text("${model.routes?.credit ?: ""} · Sources") { size(11.px); color(palette.textMuted) }
             }
             if (departures.hasLater) {
-                button("Later ›", ButtonVariant.Ghost, enabled = !departures.loading) { id("departures-later"); onClick { departures.more() } }
+                button(null, ButtonVariant.Ghost, enabled = !departures.loading) { id("departures-later"); onClick { departures.more() }; pageWords("Later", back = false) }
             }
         }
     }
@@ -140,7 +145,7 @@ internal class DeparturesPanel(private val model: MapsModel) {
                 icon(RouteIcons.Warning) { size(15.px); stroke(1.9f); flexNone(); color(ink) }
                 text(words) { size(13.px); weight(FontWeight.Medium); flexNone(); color(ink) }
                 text(if (open || names.isEmpty()) "" else "about $names") { size(13.px); flex1(); minW(0.px); ellipsis(); color(palette.textMuted) }
-                text(if (open) "▴" else "▾") { size(12.px); flexNone(); color(ink) }
+                foldSign(open, ink)
             }
             if (open) for ((group, about) in notices.withIndex()) {
                 div {
@@ -217,5 +222,8 @@ internal class DeparturesPanel(private val model: MapsModel) {
     private companion object {
         // The badges stand in a column; a longer name makes its own wider and the destination begins after it.
         const val BADGE_WIDTH = 64f
+
+        /** As high as a departure with its stop or its platform under where it goes. */
+        const val LOADING_ROW = 52f
     }
 }

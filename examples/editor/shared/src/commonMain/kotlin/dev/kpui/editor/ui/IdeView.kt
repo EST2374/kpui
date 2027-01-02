@@ -5741,8 +5741,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (refused != null) text(refused) { textColor(palette.danger) }
             div {
                 row(); gap(8.px); justifyEnd(); wrap()
-                button("Cancel") { id("deleteCancel"); onClick { deleting = emptyList() } }
-                button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); autoFocus(); onClick { confirmDelete() } }
+                // The focus starts here, as in every question about a loss: Enter alone loses nothing.
+                button("Cancel") { id("deleteCancel"); autoFocus(); onClick { deleting = emptyList() } }
+                button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); onClick { confirmDelete() } }
             }
         }
     }

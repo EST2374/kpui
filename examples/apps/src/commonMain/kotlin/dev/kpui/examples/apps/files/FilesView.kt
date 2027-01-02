@@ -1,12 +1,19 @@
 package dev.kpui.examples.apps.files
 
 import dev.kpui.*
+import dev.kpui.examples.apps.groupTitle
+import dev.kpui.examples.apps.asButton
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.titleHeight
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.awayWhileTyping
 import dev.kpui.examples.apps.counted
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.loadingBlock
 import dev.kpui.examples.apps.loadingRows
 import dev.kpui.examples.apps.kpuiThemes
@@ -14,9 +21,10 @@ import dev.kpui.examples.apps.listHalf
 import dev.kpui.examples.apps.openRow
 import dev.kpui.examples.apps.searchPill
 import dev.kpui.examples.apps.sideBySide
+import dev.kpui.examples.apps.noMatchWords
 
 /** The files app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun filesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 /** The icon and its colour for a [kind] of file. */
 private fun iconOf(kind: FileKind): Pair<String, Color> = when (kind) {
@@ -33,9 +41,8 @@ private fun iconOf(kind: FileKind): Pair<String, Color> = when (kind) {
 /** How many files a row of the grid holds: three, as a gallery shows them on a phone. */
 private const val GRID_COLUMNS = 3
 
-// The bar of a list and of the trash, the row of the path under it and the search field's row
-// under that: together what stays at the top while the list runs under it.
-private const val BAR = 64f
+// The row of the path under the bar of a folder, and the search field's row under that: together
+// what stays at the top while the list runs under it.
 private const val PATH_ROW = 36f
 private const val SEARCH_ROW = 52f
 
@@ -124,14 +131,22 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                             FilesScreen.Trash -> trashScreen()
                             else -> listScreen(screen)
                         }
+                        // Back ends a selection before anything else, on the start too, where the app would be
+                        // left otherwise. The element painted last is asked first, before the search and the
+                        // host, whose page would follow the finger although it stays.
+                        if (screen == model.nav.top && model.selected.isNotEmpty()) div { absolute(); onBack { model.clearSelection() } }
                     }
                     bottomBars()
                 }
             }
         }
         dialogs()
-        confirmDialog(asking, onClose = { asking = null })
+        confirmDialog(asking ?: model.unpacking?.let(::unpackQuestion), onClose = { asking = null; model.unpacking = null })
     }
+
+    private fun unpackQuestion(zip: FileItem) = Confirmation(
+        "Unpack “${zip.name}”?", "What is in it goes into a folder beside it. The zip file stays.", "Extract", danger = false,
+    ) { model.extract(zip) }
 
     // -----------------------------------------------------------------------------------------
     // Access
@@ -155,9 +170,11 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun Div.homeScreen() {
         // The title and the search stay at the top, what is below runs on under them and the
         // status bar (docs/LOOK.md, "The top is the page's").
-        val title = titleHeight()
+        // What the search found is selected here as in any list.
+        val selecting = model.selected.isNotEmpty()
+        val title = if (selecting) HEADER else titleHeight()
         underTop(height = (title + SEARCH_ROW).px, bar = {
-            div {
+            if (selecting) selectionBar(FilesScreen.Home) else div {
                 // The default apps' header (docs/LOOK.md): 60 px, a 24 px title in Medium.
                 row(); itemsCenter(); h(title.px); px(12.px); gap(6.px); flexNone(); awayWhileTyping()
                 topTitle("Files")
@@ -166,14 +183,17 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     moreButton(null)
                 }
             }
-            searchField("Search all files")
+            searchField("Search all files") {
+                // Without words the start shows its cards again, and nothing of what was selected.
+                if (it.isBlank()) model.clearSelection()
+            }
         }) { room -> homePage(room) }
     }
 
     private fun Div.homePage(room: Px) {
         val palette = theme.palette
         if (model.query.isNotBlank()) {
-            fileList(FilesScreen.Home, empty = "No file is called like that.", top = room)
+            fileList(FilesScreen.Home, empty = noMatchWords("file"), top = room)
             return
         }
         div {
@@ -183,15 +203,15 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             if (model.index == null) {
                 // Cards of the size the recent files have, so that the categories below stay where they are.
                 div {
-                    id("recent-loading"); row(); gap(10.px); px(16.px); py(4.px); overflowHidden()
+                    id("recent-loading"); row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py(4.px); overflowHidden()
                     role(Role.Image); label("Looking through the storage")
                     repeat(3) { loadingBlock { w(RECENT_WIDTH.px); h(RECENT_CARD.px); drop(16f) } }
                 }
             } else if (recent.isEmpty()) {
-                text("No files yet. Photos, downloads and documents show up here.") { px(24.px); py(12.px); size(14.px); color(palette.textMuted) }
+                div { emptyPage("No files yet.", "Photos, downloads and documents show up here."); flexNone(); py(24.px) }
             } else {
                 div {
-                    row(); gap(10.px); px(16.px); py(4.px); overflowXScroll()
+                    row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py(4.px); overflowXScroll()
                     for (item in recent) recentCard(item)
                 }
             }
@@ -204,7 +224,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val tiles = listOf(FileKind.Image, FileKind.Video, FileKind.Audio, FileKind.Document, null, FileKind.Apk, FileKind.Archive)
             .filter { it != null || model.downloads != null }
         div {
-            row(); wrap(); px(12.px); gap(0.px)
+            row(); wrap(); px((CARD_EDGE - CARD_GAP / 2f).px); gap(0.px)
             // Two beside each other; the last of an odd number takes its whole row instead of
             // leaving a hole beside it.
             tiles.forEachIndexed { index, kind -> categoryTile(kind, wide = index == tiles.lastIndex && tiles.size % 2 == 1) }
@@ -218,9 +238,9 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 
     /** The places, on the left of a tablet. The search and the menu are with the lists. */
-    private fun Div.placesBeside() = underTop(height = BAR.px, bar = {
+    private fun Div.placesBeside() = underTop(height = HEADER.px, bar = {
         div {
-            row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
             topTitle("Files")
             topActions { child(feedback) }
         }
@@ -237,15 +257,15 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     /** What a tablet starts with beside the places: the recent files, and the search for all of them. */
     private fun Div.startBeside() {
         val screen = if (model.query.isBlank()) FilesScreen.Recent else FilesScreen.Home
-        underTop(height = (BAR + SEARCH_ROW).px, bar = {
+        underTop(height = (HEADER + SEARCH_ROW).px, bar = {
             if (model.selected.isNotEmpty()) selectionBar(screen) else div {
-                row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+                row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
                 topTitle("Recent files")
                 topActions { moreButton(null) }
             }
             searchField("Search all files")
         }) { room ->
-            fileList(screen, empty = if (model.query.isBlank()) "No files yet." else "No file is called like that.", top = room)
+            fileList(screen, empty = if (model.query.isBlank()) "No files yet." else noMatchWords("file"), top = room)
         }
     }
 
@@ -263,10 +283,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun ParentElement.sectionTitle(title: String, key: String?, onMore: () -> Unit) = div {
         val palette = theme.palette
         row(); itemsCenter(); px(24.px); pt(18.px); pb(6.px)
-        text(title) { flex1(); size(15.px); weight(FontWeight.Medium) }
+        groupTitle(title).flex1()
         if (key != null) {
             div {
-                id(key); h(36.px); px(10.px); row(); center(); cursorPointer(); drop(12f)
+                id(key); h(36.px); px(10.px); row(); center(); cursorPointer(); drop(12f); asButton()
                 active { bg(palette.surfacePressed) }
                 onClick { onMore() }
                 text("See all") { size(13.px); weight(FontWeight.Medium); color(palette.accent) }
@@ -276,7 +296,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.recentCard(item: FileItem) = div {
         val palette = theme.palette
-        id("recent-${item.path}"); col(); gap(8.px); w(RECENT_WIDTH.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface)
+        id("recent-${item.path}"); col(); gap(8.px); w(RECENT_WIDTH.px); h(RECENT_CARD.px); flexNone(); p(12.px); cursorPointer(); drop(16f); bg(palette.surface); asButton()
         active { opacity(0.7f) }
         onClick { model.tap(item) }
         val preview = model.preview(item)
@@ -315,18 +335,15 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // A category, or the downloads (null), which is a folder rather than a kind.
     private fun ParentElement.categoryTile(kind: FileKind?, wide: Boolean = false) = div {
         val palette = theme.palette
-        w((if (wide) 100 else 50).percent); p(4.px)
+        w((if (wide) 100 else 50).percent); p((CARD_GAP / 2f).px)
         val open = placeOpen() == if (kind == null) FilesScreen.Folder(model.downloads.orEmpty()) else FilesScreen.Category(kind)
         div {
             id(if (kind == null) "downloads" else "category-${kind.name}")
-            row(); itemsCenter(); gap(12.px); p(12.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
+            row(); itemsCenter(); gap(12.px); p(12.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface); asButton()
             active { opacity(0.7f) }
             if (kind == null) {
                 onClick { model.downloads?.let { model.goTo(it) } }
-                div {
-                    size(40.px); flexNone(); row(); center(); drop(12f); bg(rgb(0x2E8B57).withAlpha(0.16f))
-                    icon(FileIcons.Download) { size(22.px); stroke(1.8f); color(rgb(0x2E8B57)) }
-                }
+                placeTile(FileIcons.Download, rgb(0x2E8B57))
             } else {
                 onClick { model.openCategory(kind) }
                 kindTile(kind, 40f)
@@ -350,16 +367,13 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         val space = model.space
         val bar = space != null && space.total > 0
         // More room under the bar than over the row: the bar is the card's last thing and lay close to its edge.
-        id("storage"); col(); gap(12.px); mx(16.px); px(16.px); pt(16.px); pb(if (bar) 20.px else 16.px); cursorPointer(); drop(16f)
-        bg(if (placeOpen() == FilesScreen.Folder("")) openRow() else palette.surface)
+        id("storage"); col(); gap(12.px); mx(CARD_EDGE.px); px(16.px); pt(16.px); pb(if (bar) 20.px else 16.px); cursorPointer(); drop(16f)
+        bg(if (placeOpen() == FilesScreen.Folder("")) openRow() else palette.surface); asButton()
         active { opacity(0.7f) }
         onClick { model.goTo("") }
         div {
             row(); itemsCenter(); gap(12.px)
-            div {
-                size(40.px); flexNone(); row(); center(); drop(12f); bg(palette.accent.withAlpha(0.16f))
-                icon(FileIcons.Storage) { size(22.px); stroke(1.8f); color(palette.accent) }
-            }
+            placeTile(FileIcons.Storage, palette.accent)
             div {
                 col(); flex1()
                 text(model.storageName) { size(15.px) }
@@ -370,32 +384,23 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                     else -> listOfNotNull(counted(files.size, "file"), formatSize(files.sumOf { it.size }), "read only".takeIf { model.readOnly }).joinToString(" · ")
                 }) { size(12.px); color(palette.textMuted) }
             }
-            icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+            chevron()
         }
-        if (space != null && bar) {
-            div {
-                h(6.px); roundedFull(); bg(palette.track); overflowHidden()
-                div { h(6.px); roundedFull(); bg(palette.accent); w((space.used * 100f / space.total).percent) }
-            }
-        }
+        if (space != null && bar) progressBar(space.used.toFloat() / space.total)
     }
 
-    private fun ParentElement.navRow(key: String, path: String, color: Color, title: String, sub: String, open: Boolean = false, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); row(); itemsCenter(); gap(12.px); mx(16.px); mt(10.px); p(16.px); cursorPointer(); drop(16f); bg(if (open) openRow() else palette.surface)
-        active { opacity(0.7f) }
-        onClick { onTap() }
-        div {
-            size(40.px); flexNone(); row(); center(); drop(12f); bg(color.withAlpha(0.16f))
-            icon(path) { size(22.px); stroke(1.8f); color(color) }
-        }
-        div {
-            col(); flex1()
-            text(title) { size(15.px) }
-            text(sub) { size(12.px); color(palette.textMuted) }
-        }
-        icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(palette.textMuted) }
+    private fun ParentElement.navRow(key: String, path: String, color: Color, title: String, sub: String, open: Boolean = false, onTap: () -> Unit) =
+        listItem(title, sub, selected = open, start = { placeTile(path, color) }, style = {
+            id(key); gap(12.px); mx(CARD_EDGE.px); mt(CARD_GAP.px); p(16.px); drop(16f)
+        }, onClick = onTap) { chevron() }
+
+    // The sign of a place of the files.
+    private fun Div.placeTile(path: String, color: Color) = div {
+        size(40.px); flexNone(); row(); center(); drop(12f); bg(color.withAlpha(0.16f))
+        icon(path) { size(22.px); stroke(1.8f); color(color) }
     }
+
+    private fun Div.chevron() = icon(FileIcons.Chevron) { size(18.px); stroke(1.8f); color(theme.palette.textMuted) }
 
     // -----------------------------------------------------------------------------------------
     // Lists: a folder, a category, the recent files
@@ -403,7 +408,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun Div.listScreen(screen: FilesScreen) {
         val path = if (screen is FilesScreen.Folder) PATH_ROW else 0f
-        underTop(height = (BAR + path + SEARCH_ROW).px, bar = {
+        underTop(height = (HEADER + path + SEARCH_ROW).px, bar = {
             if (model.selected.isNotEmpty()) selectionBar(screen) else listBar(screen)
             if (screen is FilesScreen.Folder) pathBar(screen.path)
             searchField(when (screen) {
@@ -412,7 +417,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             })
         }) { room ->
             fileList(screen, empty = when {
-                model.query.isNotBlank() -> "Nothing matches."
+                model.query.isNotBlank() -> noMatchWords("file")
                 screen is FilesScreen.Folder -> model.unreadable[screen.path] ?: "This folder is empty."
                 else -> "No files of this kind."
             }, top = room)
@@ -428,10 +433,10 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 
     private fun Div.listBar(screen: FilesScreen) = div {
-        row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+        row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
         // Beside the places only a folder in another has a way back, up into that one.
         val back = !sideBySide() || screen is FilesScreen.Folder && screen.path.isNotEmpty()
-        topHeading(back = if (back) ({ iconButton("list-back", AppIcons.Back, "Back") { model.back() } }) else null) { text(titleOf(screen)) { size(22.px); ellipsis() } }
+        topHeading(back = if (back) ({ iconButton("list-back", AppIcons.Back, "Back") { model.back() } }) else null) { text(titleOf(screen)) { ellipsis() } }
         topActions {
             iconButton("sort", FileIcons.Sort, "Sort").apply {
                 onClick { sortOpen = !sortOpen }
@@ -461,17 +466,14 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     }
 
     private fun Div.selectionBar(screen: FilesScreen) = div {
-        val palette = theme.palette
-        row(); itemsCenter(); h(BAR.px); px(12.px); gap(6.px); flexNone()
+        row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
         val n = model.selected.size
-        topHeading(back = { iconButton("end-selection", AppIcons.Close, "End selection") { model.clearSelection() } }) { text("$n selected") { size(18.px); ellipsis() } }
+        topHeading(back = { iconButton("end-selection", AppIcons.Close, "End selection") { model.clearSelection() } }) { text("$n selected") { ellipsis() } }
         topActions {
             iconButton("select-all", FileIcons.SelectAll, "Select all") { model.selectAll(screen) }
-            iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
-            if (!model.readOnly) iconButton("delete", FileIcons.Trash, "Delete") {
-                val count = model.selectedItems().size
-                asking = Confirmation("Move ${counted(count, "item")} to the trash?", "Files in the trash are deleted for good after ${FilesModel.TRASH_DAYS} days.", "Move to trash") { model.deleteSelection() }
-            }
+            if (model.canShare) iconButton("share", FileIcons.Share, "Share") { model.shareSelection() }
+            // Nothing asks before it: the line that says so has an Undo, and the trash keeps them.
+            if (!model.readOnly) iconButton("delete", FileIcons.Trash, "Move to trash") { model.deleteSelection() }
             // Only the details of one file are left where nothing can be changed.
             if (!model.readOnly || n == 1) iconButton("selection-more", AppIcons.MoreVertical, "More", filled = true).apply {
                 onClick { moreOpen = !moreOpen }
@@ -516,7 +518,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
                 div {
                     id("crumb-$i"); h(32.px); px(6.px); row(); center(); flexNone(); drop(10f)
                     if (!last) {
-                        cursorPointer()
+                        cursorPointer(); asButton()
                         active { bg(palette.surfacePressed) }
                         onClick { model.goTo(at) }
                     }
@@ -526,9 +528,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         }
     }
 
-    private fun Div.searchField(placeholder: String) = div {
+    private fun Div.searchField(placeholder: String, onSearch: (String) -> Unit = {}) = div {
         px(12.px); pb(8.px); flexNone()
-        searchPill(model.query, placeholder, "file-search") { model.query = it }
+        searchPill(model.query, placeholder, "file-search") {
+            model.query = it
+            onSearch(it)
+        }
     }
 
     private fun Div.fileList(screen: FilesScreen, empty: String, top: Px = 0.px) {
@@ -553,8 +558,8 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
             }
             items == null -> div { col(); flexNone(); pt(top); loadingRows("Reading", rows = 6, lead = 40.px) { gap(12.px); mx(8.px); px(12.px); h(64.px) } }
             items.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px); pt(top)
-                text(empty) { color(palette.textMuted); textCenter() }
+                pt(top)
+                emptyPage(empty, icon = if (model.query.isBlank()) FileIcons.Folder else null)
             }
             model.grid -> {
                 // Rows of tiles, so that the list still lays out only what is on the screen.
@@ -587,7 +592,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         id("tile-${item.path}"); col(); itemsCenter(); gap(6.px); flex1(); minW(0.px); p(6.px); cursorPointer(); drop(14f)
         if (picked) bg(palette.accent.withAlpha(0.14f))
         active { bg(palette.surfacePressed) }
-        label(item.name)
+        asButton(item.name)
         onClick { model.tap(item) }
         onLongPress { model.toggle(item.path) }
         // A mouse has no long press: its right button picks.
@@ -611,7 +616,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         id("row-${item.path}"); row(); itemsCenter(); gap(12.px); mx(8.px); px(12.px); h(64.px); cursorPointer(); drop(14f)
         if (picked) bg(palette.accent.withAlpha(0.14f))
         active { bg(palette.surfacePressed) }
-        label(item.name)
+        asButton(item.name)
         onClick { model.tap(item) }
         onLongPress { model.toggle(item.path) }
         // A mouse has no long press: its right button picks.
@@ -640,16 +645,16 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     // The trash
     // -----------------------------------------------------------------------------------------
 
-    private fun Div.trashScreen() = underTop(height = BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+    private fun Div.trashScreen() = underTop(height = HEADER.px, bar = { trashBar() }) { room -> trashList(room) }
 
     private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(BAR.px); px(12.px); flexNone(); gap(6.px)
-            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") }
             if (model.trash.isNotEmpty()) topActions {
                 div {
-                    id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
+                    id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f); asButton()
                     active { bg(palette.surfacePressed) }
                     onClick {
                         asking = Confirmation(
@@ -669,15 +674,12 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
         }
         val trash = model.trash
         if (trash.isEmpty()) {
-            div {
-                col(); flex1(); center()
-                text("The trash is empty.") { color(palette.textMuted) }
-            }
+            div { emptyPage("The trash is empty.", icon = FileIcons.Trash) }
             return
         }
         list(count = trash.size, key = { "t-${trash[it].id}" }, estimatedHeight = 110.px, block = { flex1(); pb(96.px) }) { index ->
             val file = trash[index]
-            col(); gap(8.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+            col(); gap(8.px); mx(CARD_EDGE.px); my((CARD_GAP / 2f).px); p(14.px); drop(18f); bg(palette.surface)
             div {
                 row(); itemsCenter(); gap(12.px)
                 kindTile(if (file.folder) FileKind.Folder else FileKind.of(file.name), 36f)
@@ -796,7 +798,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
 
     private fun ParentElement.smallButton(key: String, label: String, color: Color, onTap: () -> Unit) = div {
         val palette = theme.palette
-        id(key); h(36.px); px(12.px); row(); center(); cursorPointer(); drop(12f)
+        id(key); h(36.px); px(12.px); row(); center(); cursorPointer(); drop(12f); asButton()
         active { bg(palette.surfacePressed) }
         onClick { onTap() }
         text(label) { size(14.px); weight(FontWeight.Medium); color(color) }
@@ -821,11 +823,7 @@ class FilesView(val model: FilesModel, val themes: Themes = filesThemes()) : Vie
     private fun grouped(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
     /** When a file was changed, short: the time today, the day before. */
-    private fun whenText(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun whenText(millis: Long): String = model.dates.timeOrDate(millis)
 }
 
 /** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
@@ -845,6 +843,6 @@ internal fun shortName(name: String, fits: Int): String {
 
 private fun ParentElement.iconButton(key: String, path: String, label: String, filled: Boolean = false, onTap: (() -> Unit)? = null): Div =
     add(dev.kpui.iconButton(path, label, filled = filled) {
-        id(key); size(48.px); p(12.px); keepFocus()
+        id(key); size(44.px); p(10.px); keepFocus()
         if (onTap != null) onClick { onTap() }
     })

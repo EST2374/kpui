@@ -101,6 +101,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   like that title. The content's scroll container leaves `room` at its top. Only behind the status
   bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
   over a picture or a map.
+- `kpui-components`: a `topHeading { }` gives the text in it the size and the weight a `topBar` gives
+  its title there, 20 px in medium weight, so that a bar built by hand looks the same without saying
+  so. A second line in it takes a size and a weight of its own, and the style rule
+  `undertop.heading` changes both.
 - `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
   told stayed those of a frame on the way in, and what was below the window's edge then had none.
 - `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones
