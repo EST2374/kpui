@@ -1702,12 +1702,14 @@ open class Div : Element(), Styled, ParentElement {
         val clips = s.overflowX != Overflow.Visible || s.overflowY != Overflow.Visible
         // What it fills goes on behind the system's bars where it ends at one; what it is, the
         // box that is laid out, pressed and scrolled, does not.
-        val filled = if (s.background != null || clips || shadows.isNotEmpty()) cx.intoBars(bounds, radii, sides.borderWidths) else bounds
+        val picture = s.backgroundImage
+        val filled = if (s.background != null || picture != null || clips || shadows.isNotEmpty()) cx.intoBars(bounds, radii, sides.borderWidths) else bounds
         for (i in shadows.indices) cx.scene.shadow(filled, radii, shadows[i])
         val hasBorder = !sides.borderWidths.isZero && !s.borderColor.isTransparent
         if (s.background != null || hasBorder) {
             cx.scene.quad(filled, radii, s.background, sides.borderWidths, s.borderColor)
         }
+        if (picture != null) paintImage(picture.image, filled.inset(sides.borderWidths), picture.fit, radii.shrink(sides.borderWidths), cx)
 
         val interactive = isInteractive
         if (interactive) cx.pushHitbox(elementId, bounds, this)

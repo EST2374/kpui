@@ -21,6 +21,13 @@ class Image(val width: Int, val height: Int, val platformImage: Any) {
      * picture once, so ask for a large one's where it was decoded, not in `render`.
      */
     val mainColor: Color? by lazy { imagePixels(this)?.let(::mainColor) }
+
+    /**
+     * The colours of all its pixels as `0xAARRGGBB`, row after row from the top, with alpha apart from the
+     * colours, or `null` if they cannot be read back. Each call makes an array of its own, four bytes for
+     * each pixel, so a large picture's are for a background thread.
+     */
+    fun readPixels(): IntArray? = imagePixels(this)
 }
 
 /**

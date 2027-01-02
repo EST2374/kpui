@@ -76,6 +76,9 @@ data class TextShadow(
     }
 }
 
+/** An [image] that fills the ground of a box as [fit] says ([bgImage]). */
+data class BackgroundImage(val image: Image, val fit: ObjectFit = ObjectFit.Cover)
+
 /**
  * Everything that describes how an element is laid out and painted. Mutable on purpose: the
  * styling DSL in `Styled.kt` writes into it, and [copy] gives refinements such as `hover { }`
@@ -182,6 +185,8 @@ data class Style(
      * while there is more of it below ([fadeFoot]). 0 for an edge.
      */
     var footFade: Float = 0f,
+    /** Of a box: the picture on its [background], under what is in it ([bgImage]). */
+    var backgroundImage: BackgroundImage? = null,
 ) {
     internal val hasTextProperties: Boolean
         get() = textColor != null || fontSize != null || fontWeight != null || fontFamily != null ||

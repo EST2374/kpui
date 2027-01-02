@@ -8,6 +8,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 - `kpui-core`: a picture whose `ImageRequest.load` ends in a timeout counts as one that cannot be read
   and makes room for the next. Four of them stopped `Kpui.images` for good.
+- `kpui-core`: `bgImage(image, fit)` puts a picture behind what is in a box, over its `bg` and inside its
+  border and its corners; `Style` has a `backgroundImage` for it. `Image.readPixels()` gives the colours
+  of a picture's pixels.
 - `kpui-core`: `Entity.own` forgets a subscription once the one it returned is cancelled, so an
   entity that watches one thing after another no longer holds on to all of them. Cancel the
   returned one, not the one passed in.

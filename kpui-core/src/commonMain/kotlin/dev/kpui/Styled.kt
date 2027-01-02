@@ -419,6 +419,16 @@ fun <S : Styled> S.inset(value: Length): S = apply {
 
 fun <S : Styled> S.bg(fill: Fill?): S = apply { style.background = fill }
 
+/**
+ * Fills a box with [image] as [fit] says, inside its border and its rounded corners and under what is in
+ * it. A colour or a gradient of the box ([bg]) stays below and shows where the picture is clear or leaves
+ * room. `null` takes the picture away again. The box keeps its size, whatever size the picture has: one that
+ * is content is an [img].
+ */
+fun <S : Styled> S.bgImage(image: Image?, fit: ObjectFit = ObjectFit.Cover): S = apply {
+    style.backgroundImage = image?.let { BackgroundImage(it, fit) }
+}
+
 fun <S : Styled> S.border(width: Px, color: Color): S = apply {
     style.borderWidths = Edges.all(width.value)
     style.borderColor = color
