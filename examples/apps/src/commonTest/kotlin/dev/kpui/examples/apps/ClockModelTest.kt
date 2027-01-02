@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.SettingsStore
+import dev.kpui.kpuiTest
 import dev.kpui.NotificationResponse
 import dev.kpui.NotificationStyle
 import dev.kpui.RecordedNotifications
@@ -18,8 +19,8 @@ import dev.kpui.examples.apps.clock.durationText
 import dev.kpui.examples.apps.clock.secondsToDigits
 import dev.kpui.examples.apps.clock.stopwatchText
 import dev.kpui.examples.apps.clock.untilText
-import java.util.Calendar
-import java.util.TimeZone
+import dev.kpui.examples.platform.moment
+import dev.kpui.examples.platform.zoneNamed
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -27,15 +28,14 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+// The tests that show a page run in `kpuiTest`: the model then counts its seconds on a clock that stands,
+// where a program without a JVM has no thread of the UI to count them on.
 class ClockModelTest {
-    private val vienna = TimeZone.getTimeZone("Europe/Vienna")
+    private val vienna = zoneNamed("Europe/Vienna")
 
     /** The moment the clock in Vienna shows [hour]:[minute] on [year]-[month]-[day]. */
-    private fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0): Long = Calendar.getInstance(vienna).run {
-        clear()
-        set(year, month - 1, day, hour, minute)
-        timeInMillis
-    }
+    private fun at(year: Int, month: Int, day: Int, hour: Int, minute: Int = 0): Long =
+        vienna.moment(dev.kpui.CalendarDate(year, month, day).epochDay * 86_400_000L + hour * 3_600_000L + minute * 60_000L)
 
     private val clock = SetClockTime(at(2026, 12, 5, 9), vienna) // Saturday
     private val platform = RecordedClockPlatform()
@@ -54,7 +54,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun theScreensComeBackButNotAnAlarmBeingEdited() {
+    fun theScreensComeBackButNotAnAlarmBeingEdited() = kpuiTest {
         // Issue #28: an editor's changes lived only in the model that is gone.
         val model = model()
         model.openAddCity()
@@ -367,7 +367,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun aRunningTimerAndStopwatchAreNotificationsWhileTheAppIsAway() {
+    fun aRunningTimerAndStopwatchAreNotificationsWhileTheAppIsAway() = kpuiTest {
         val model = model()
         model.resume()
         "5".forEach { model.timerKey(it.toString()) }
@@ -390,7 +390,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun otherAppsSetAlarmsAndTimers() {
+    fun otherAppsSetAlarmsAndTimers() = kpuiTest {
         val model = model()
         model.requestAlarm(6, 45, label = "Train")
         assertEquals(6, model.draft?.hour, "without skipping the editor opens")
@@ -440,7 +440,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun showingAPageClosesWhatWasOpen() {
+    fun showingAPageClosesWhatWasOpen() = kpuiTest {
         // On the S24 the launcher's tap on the time found the editor left open from before.
         val model = model()
         model.newAlarm()
@@ -452,7 +452,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun anAlarmSomebodyWasSettingOutlivesTheWayBackIn() {
+    fun anAlarmSomebodyWasSettingOutlivesTheWayBackIn() = kpuiTest {
         val model = model()
         model.newAlarm()
         model.changeDraft { it.copy(hour = 5, minute = 20) }
@@ -570,7 +570,7 @@ class ClockModelTest {
     }
 
     @Test
-    fun anAlarmSetAfterItsTimeOfDayWasNotMissed() {
+    fun anAlarmSetAfterItsTimeOfDayWasNotMissed() = kpuiTest {
         val model = model()
         model.refresh()
         model.add(8, 58, label = "Set at 9:00")
@@ -614,7 +614,7 @@ class ClockModelTest {
 
     @Test
     fun anotherZoneMakesNoMissedAlarms() {
-        val newYork = TimeZone.getTimeZone("America/New_York")
+        val newYork = zoneNamed("America/New_York")
         val before = model()
         before.refresh()
         // 10:00 in Vienna is 4:00 in New York, where 7:00 is still to come on the same day.
@@ -671,12 +671,40 @@ class ClockModelTest {
         assertEquals(at(2026, 12, 8, 8), platform.alarmAt)
     }
 
+    /** What Java's calendar gave for 0:05 on 28 March 2027 in each zone, far east, far west and where the clocks change that night. */
     @Test
     fun anAlarmOnADateHoldsInEveryZone() {
-        for (id in listOf("Pacific/Kiritimati", "Pacific/Pago_Pago", "Europe/Vienna", "UTC")) {
-            val zone = TimeZone.getTimeZone(id)
-            val moment = Calendar.getInstance(zone).run { clear(); set(2027, 2, 28, 0, 5); timeInMillis }
-            assertEquals(moment, Alarm.moment(dev.kpui.CalendarDate(2027, 3, 28).epochDay, 0, 5, zone), id)
+        val day = dev.kpui.CalendarDate(2027, 3, 28).epochDay
+        val inUtc = day * 86_400_000L + 5 * 60_000L
+        for ((id, hours) in listOf("Pacific/Kiritimati" to 14, "Pacific/Pago_Pago" to -11, "Europe/Vienna" to 1, "UTC" to 0)) {
+            assertEquals(inUtc - hours * 3_600_000L, Alarm.moment(day, 0, 5, zoneNamed(id)), id)
         }
+    }
+
+    @Test
+    fun alarmsKeepToTheClockWhenItChanges() {
+        // 28 March 2027, 1:00 UTC: Vienna's clocks go from 2:00 to 3:00. 31 October 2027, 1:00 UTC: from 3:00 back to 2:00.
+        val spring = 1_806_195_600_000
+        val autumn = 1_824_944_400_000
+        val march = spring / 86_400_000
+        // 2:30 is skipped, so the alarm rings when the clock jumps to 3:00.
+        assertEquals(spring, Alarm.moment(march, 2, 30, vienna))
+        assertEquals(spring - 60_000, Alarm.moment(march, 1, 59, vienna))
+        assertEquals(spring, Alarm.moment(march, 3, 0, vienna))
+        assertEquals(spring + 30 * 60_000, Alarm.moment(march, 3, 30, vienna))
+        // 2:30 comes twice; the second one counts, by winter time, as in Java.
+        assertEquals(autumn + 30 * 60_000, Alarm.moment(autumn / 86_400_000, 2, 30, vienna))
+        // One set for 2:30 every day rings at the jump on that night, and at 2:30 on the night after.
+        val alarm = Alarm(1, 2, 30, days = Alarm.EVERY_DAY)
+        assertEquals(spring, alarm.next(spring - 3_600_000, vienna))
+        assertEquals(spring + 23 * 3_600_000L + 30 * 60_000, alarm.next(spring, vienna))
+        // Lord Howe's clocks go on by half an hour, from 2:00 to 2:30 (4 October 2026; 15:30 UTC on the day before).
+        val island = zoneNamed("Australia/Lord_Howe")
+        val jump = 1_791_041_400_000
+        assertEquals(jump, Alarm.moment(dev.kpui.CalendarDate(2026, 10, 4).epochDay, 2, 15, island))
+        assertEquals(jump + 15 * 60_000, Alarm.moment(dev.kpui.CalendarDate(2026, 10, 4).epochDay, 2, 45, island))
+        assertEquals(0, Alarm.weekdayOf(dev.kpui.CalendarDate(2026, 12, 21).epochDay))
+        assertEquals(3, Alarm.weekdayOf(0))
+        assertEquals(2, Alarm.weekdayOf(-1))
     }
 }

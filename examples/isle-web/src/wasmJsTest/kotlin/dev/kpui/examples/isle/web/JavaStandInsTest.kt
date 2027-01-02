@@ -1,7 +1,6 @@
 package dev.kpui.examples.isle.web
 
 import dev.kpui.examples.apps.SaidException
-import dev.kpui.examples.apps.clock.Alarm
 import dev.kpui.examples.apps.files.DiskFiles
 import java.io.EOFException
 import java.io.File
@@ -52,7 +51,6 @@ class JavaStandInsTest {
         assertEquals(7_200_000, vienna.getOffset(1_806_195_600_000))
         assertEquals(7_200_000, vienna.getOffset(1_824_944_399_999))
         assertEquals(3_600_000, vienna.getOffset(1_824_944_400_000))
-        assertEquals(3_600_000, vienna.rawOffset)
         assertEquals(20_700_000, TimeZone.getTimeZone("Asia/Kathmandu").getOffset(1_800_000_000_000))
         assertEquals("UTC", TimeZone.getTimeZone("Nowhere/Atall").id)
         assertTrue("Europe/Vienna" in TimeZone.getAvailableIDs() && "UTC" in TimeZone.getAvailableIDs())
@@ -69,16 +67,6 @@ class JavaStandInsTest {
         // The day before at the same time by the clock is 23 hours earlier.
         calendar.add(Calendar.DAY_OF_MONTH, -1)
         assertEquals(1_806_195_600_000 - 23 * 3_600_000, calendar.timeInMillis)
-    }
-
-    @Test
-    fun alarmsKeepToTheClockWhenItChanges() {
-        val march = 1_806_195_600_000 / 86_400_000
-        // 2:30 is skipped, so the alarm rings when the clock jumps to 3:00.
-        assertEquals(1_806_195_600_000, Alarm.moment(march, 2, 30, vienna))
-        assertEquals(1_806_195_600_000 - 60_000, Alarm.moment(march, 1, 59, vienna))
-        // 2:30 comes twice; Java takes the second one, by winter time.
-        assertEquals(1_824_944_400_000 + 30 * 60_000, Alarm.moment(1_824_944_400_000 / 86_400_000, 2, 30, vienna))
     }
 
     @Test
