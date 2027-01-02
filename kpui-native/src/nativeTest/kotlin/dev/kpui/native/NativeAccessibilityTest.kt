@@ -8,6 +8,8 @@ import dev.kpui.View
 import dev.kpui.div
 import dev.kpui.h
 import dev.kpui.native.accesskit.*
+import dev.kpui.native.sdl.SDL_GetCurrentVideoDriver
+import kotlinx.cinterop.toKString
 import dev.kpui.overflowYScroll
 import dev.kpui.px
 import dev.kpui.sizeFull
@@ -29,7 +31,8 @@ import kotlin.test.assertTrue
  * Screen readers on the native desktop (roadmap M8, part 2): the window's semantics as
  * AccessKit's tree, and what a screen reader asks for reaching the view. AccessKit's adapter
  * runs for real, but no screen reader listens in a test; requests go into its queue as
- * AccessKit's thread puts them there.
+ * AccessKit's thread puts them there. On Windows the adapter needs a real window
+ * ([accessibilityVideoDriver]), which shows for a moment.
  */
 class NativeAccessibilityTest {
     private class Form : View() {
@@ -82,14 +85,23 @@ class NativeAccessibilityTest {
 
     @BeforeTest
     fun open() {
-        loop = EventLoop.start(videoDriver = "offscreen")
+        loop = EventLoop.start(videoDriver = accessibilityVideoDriver)
+        // A loop another test left running keeps its driver; on Windows this test needs SDL's own.
+        if (SDL_GetCurrentVideoDriver()?.toKString() != accessibilityVideoDriver) {
+            loop.shutdown()
+            loop = EventLoop.start(videoDriver = accessibilityVideoDriver)
+        }
         form = Form()
         host = ApplicationScope(loop).window(title = "Form", width = 240, height = 300) { form }
         loop.step(0)
     }
 
     @AfterTest
-    fun close() = host.close()
+    fun close() {
+        host.close()
+        // The other tests expect SDL's offscreen driver, which only a new loop picks.
+        if (accessibilityVideoDriver != "offscreen") loop.shutdown()
+    }
 
     private fun idOf(label: String): Int = host.window.semantics().find(label)!!.id
 
@@ -187,9 +199,13 @@ class NativeAccessibilityTest {
         assertContains(tree, "(#$run, Node { role: TextRun, value: \"Ada Lovelace\"")
         assertContains(tree, "character_lengths: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]")
         assertContains(tree, "word_starts: [0, 4]")
-        // Positions count from the run's left edge, which is where the field's text starts.
+        // Positions count from the run's left edge, which is where the field's text starts, and the
+        // run ends where its last character does (how far depends on the system's font).
         assertContains(tree, "character_positions: [0.0, ")
-        assertContains(tree, "bounds: Rect { x0: 0.0, y0: 119.0, x1: 85.")
+        val positions = Regex("character_positions: \\[([^\\]]*)]").find(tree)!!.groupValues[1].split(", ").map { it.toDouble() }
+        val widths = Regex("character_widths: \\[([^\\]]*)]").find(tree)!!.groupValues[1].split(", ").map { it.toDouble() }
+        val end = Regex("role: TextRun.*?bounds: Rect \\{ x0: 0\\.0, y0: 119\\.0, x1: ([0-9.]+)").find(tree)!!.groupValues[1].toDouble()
+        assertEquals(positions.last() + widths.last(), end, 0.01)
     }
 
     @Test

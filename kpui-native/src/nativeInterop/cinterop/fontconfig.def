@@ -1,0 +1,7 @@
+# fontconfig finds the fonts of Linux, as Skia does there (SystemFonts.linux.kt). Windows has
+# DirectWrite for that (dwrite.def). The library is the system's, as in text.def.
+headers = fontconfig/fontconfig.h
+headerFilter = fontconfig/**
+linkerOpts = -lfontconfig
+linkerOpts.linux = --allow-shlib-undefined
+linkerOpts.linux_x64 = -L/usr/lib64 -L/usr/lib/x86_64-linux-gnu -L/usr/lib

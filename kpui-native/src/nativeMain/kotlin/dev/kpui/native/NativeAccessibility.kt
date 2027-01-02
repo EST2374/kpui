@@ -11,8 +11,9 @@ import dev.kpui.native.accesskit.*
 import kotlinx.cinterop.*
 
 /**
- * Tells screen readers about an [SdlWindow] through AccessKit's Unix adapter, which speaks
- * AT-SPI, so Orca reads kpui's windows (roadmap M8, part 2). The window's [dev.kpui.Window.semantics]
+ * Tells screen readers about an [SdlWindow] through AccessKit: its Unix adapter speaks AT-SPI,
+ * so Orca reads kpui's windows (roadmap M8, part 2), and its Windows adapter UI Automation, so
+ * NVDA and Narrator do. The window's [dev.kpui.Window.semantics]
  * becomes AccessKit's tree, node for node (node ids are the semantics ids, the window is node 0);
  * after each frame what changed goes out, and what a screen reader asks for comes back to
  * [dev.kpui.Window.performAccessibilityAction] and its siblings.
@@ -128,7 +129,7 @@ internal class NativeAccessibility private constructor(
         host.window.setTextSelectionFromAccessibility(field, offset(anchorNode, anchorIndex), offset(focusNode, focusIndex))
     }
 
-    /** The window moved or changed its size: AT-SPI gives positions on the screen (on X11). */
+    /** The window moved or changed its size: AT-SPI gives positions on the screen (on X11; Windows asks the HWND). */
     override fun windowMoved() {
         if (!active) return
         val bounds = host.screenBounds()
@@ -161,9 +162,12 @@ internal class NativeAccessibility private constructor(
     }
 
     companion object {
-        /** An adapter for [host], or null where AccessKit's library is missing. */
-        fun create(host: SdlWindow, eventType: UInt): NativeAccessibility? {
-            val adapter = kpui_ak_new(eventType, host.id) ?: return null
+        /**
+         * An adapter for [host], or null where AccessKit's library is missing. On Windows
+         * [nativeWindow] is the window's HWND, which must not have been shown yet.
+         */
+        fun create(host: SdlWindow, eventType: UInt, nativeWindow: COpaquePointer? = null): NativeAccessibility? {
+            val adapter = kpui_ak_new(eventType, host.id, nativeWindow) ?: return null
             return NativeAccessibility(host, adapter)
         }
     }

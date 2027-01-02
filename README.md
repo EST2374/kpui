@@ -305,9 +305,9 @@ several of the apps on their own phone. Not there yet:
 - texts in other languages than English in the example apps
 - blurred shadows on Android below API 28 (they render with hard edges)
 - iOS; Safari (unchecked); the GPU renderer and native windows on macOS
-- screen readers on Windows and macOS (unchecked; Android is checked with TalkBack, Linux with a
-  script over AT-SPI and not with Orca, and the browser builds a tree that no screen reader has
-  read yet)
+- screen readers on macOS, and unchecked ones elsewhere: Android is checked with TalkBack, Linux with a
+  script over AT-SPI and not with Orca, native windows on Windows speak UI Automation, and the
+  browser builds a tree that no screen reader has read yet
 - the messenger (`--app=chat --matrix`), which works against a Matrix server but is only for trying
   out until somebody from outside has looked at its encryption
 
