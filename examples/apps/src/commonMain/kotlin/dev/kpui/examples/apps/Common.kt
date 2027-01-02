@@ -560,11 +560,12 @@ internal fun Div.bareRow(gap: Float = 12f) { px(0.px); py(0.px); gap(gap.px); bg
 
 /**
  * The round button with a sign in an app's bars and rows: an [iconButton] as large as a finger needs it in
- * every window, with a sign of 22 px. A press leaves the focus, and with it a phone's keyboard, where it was.
+ * every window, with a sign of 22 px. A press takes the focus, so it ends what is typed in a field as a press
+ * beside one does.
  */
 internal fun ParentElement.barButton(key: String, path: String, label: String, filled: Boolean = false, enabled: Boolean = true, style: Div.() -> Unit = {}, onTap: () -> Unit): Div =
     iconButton(path, label, enabled = enabled, filled = filled) {
-        id(key); size(FINGER_CONTROL.px); p(11.px); keepFocus()
+        id(key); size(FINGER_CONTROL.px); p(11.px)
         onClick { onTap() }
         style()
     }

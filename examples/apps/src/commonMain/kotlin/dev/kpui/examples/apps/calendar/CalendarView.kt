@@ -254,7 +254,7 @@ class CalendarView(
         topActions {
             // Today's number on a sheet of a calendar, which takes back to it.
             div {
-                id("today"); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone(); keepFocus()
+                id("today"); size(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
                 asButton("Today, " + CalendarText.long(model.today, model.thisYear))
                 active { bg(theme.palette.surfacePressed) }
                 onClick { model.show(model.today) }
