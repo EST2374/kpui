@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.chat
 
 import dev.kpui.examples.apps.Dates
+import dev.kpui.examples.apps.formatDuration
 
 /**
  * Someone who writes here: [address] finds them on the server. Without a [picture], which
@@ -253,7 +254,7 @@ sealed interface ChatPage {
 data class ImportedChat(val name: String, val hue: Float, val contents: String, val percent: Int = 0)
 
 /** Minutes and seconds as a voice message shows them: `0:42`. */
-internal fun clock(seconds: Int): String = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+internal fun clock(seconds: Int): String = formatDuration(seconds)
 
 /** The day [at] fell on, as it stands above its messages: "Today", "Sunday", "Sunday, 6 December". */
 internal fun Dates.dayLabel(at: Long): String {

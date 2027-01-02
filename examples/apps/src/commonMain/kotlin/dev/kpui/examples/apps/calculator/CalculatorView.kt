@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.*
+import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.pageHeight
 import dev.kpui.examples.apps.pageWidth
@@ -649,10 +650,7 @@ class CalculatorView(
         onBack { model.historyOpen = false }
         val history = model.history
         if (history.isEmpty()) {
-            div {
-                col(); flex1(); center()
-                text("No history yet.") { color(palette.textMuted) }
-            }
+            div { emptyPage("No history yet.", "What you calculate is kept here.", AppIcons.Clock) }
             return@div
         }
         list(count = history.size, key = { "calc-${history.size - it}" }, estimatedHeight = 72.px, block = { flex1() }) { index ->

@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.settings.settingsThemes
 import dev.kpui.examples.apps.launcher.LauncherWidgets
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WidgetInfo
@@ -3349,6 +3350,11 @@ class LauncherTest {
         window.click("hide-sample.calculator")
         host.renderPng()
         assertTrue(window.semantics().toString().contains("Checkbox \"Calculator\" checked"), window.semantics().toString())
+        // Several may be hidden: a drop, whose square corner a circle would not reach.
+        val row = host.boundsOf("hide-sample.calculator")
+        val tick = Rect(row.right - 16f - 22f, row.center.y - 11f, 22f, 22f)
+        val corner = host.coloursIn(Rect(tick.right - 3f, tick.top + 2f, 1f, 1f))
+        assertEquals(setOf(settingsThemes(ThemeMode.Dark).current.palette.accent.drawn), corner.keys, "the tick's corner")
         window.click("hide-sample.browser")
         picture("hidden-apps")
         assertEquals("Browser", model.appsToHide[0].label, "the rows stay where they are under the finger")

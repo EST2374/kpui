@@ -68,34 +68,19 @@ class AccountView(
         col(); flex1(); minH(0.px)
         confirmDialog(confirming, onClose = { confirming = null })
         val palette = theme.palette
-        div {
-            row(); itemsCenter(); gap(10.px); h(60.px); px(8.px); flexNone()
-            val back = onBack
-            if (back != null) {
-                div {
-                    id("account-back"); role(Role.Button); label("Back")
-                    w(44.px); h(44.px); row(); center(); roundedFull(); cursorPointer(); flexNone()
-                    active { bg(palette.surfacePressed) }
-                    onClick { back() }
-                    icon(BACK) { size(22.px); stroke(2f) }
-                }
-            } else {
-                div { w(8.px); flexNone() }
-            }
-            text(title) { flex1(); size(20.px); weight(FontWeight.SemiBold); ellipsis() }
-        }
-        div {
-            id("account"); col(); flex1(); minH(0.px); overflowYScroll(); gap(20.px); px(24.px); pt(8.px); pb(24.px)
+        // The page runs on under its bar and the status bar, as every page behind an app's first one.
+        underTop(bar = { topBar(title, onBack = onBack) }) { room -> div {
+            id("account"); col(); flex1(); minH(0.px); overflowYScroll(); gap(20.px); px(24.px); pt((room.value + 8f).px); pb(24.px); scrollPadding(top = room)
             backend.signedOutBecause?.let { why ->
                 div {
-                    id("signed-out-note"); row(); itemsCenter(); gap(10.px); p(14.px); rounded(12.px); bg(palette.danger.withAlpha(0.10f))
+                    id("signed-out-note"); row(); itemsCenter(); gap(10.px); p(14.px); corners(14.px); bg(palette.danger.withAlpha(0.10f))
                     text(why) { flex1(); size(14.px) }
                     button("OK", ButtonVariant.Ghost) { id("signed-out-ok"); onClick { backend.dismissSignedOut() } }
                 }
             }
             val account = backend.account
             if (account == null) signInForm() else signedIn(account)
-        }
+        } }
     }
 
     private fun Div.signInForm() {
@@ -248,7 +233,7 @@ class AccountView(
         if (backend.barredBy == null) return
         val palette = theme.palette
         div {
-            id("home-network"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("home-network"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text("Allow the devices near you") { size(16.px); weight(FontWeight.SemiBold) }
             text(
                 "Your server is in your own network. The phone lets an app reach that only when you allow it" +
@@ -265,7 +250,7 @@ class AccountView(
         val server = backend.unknownServer ?: return
         val palette = theme.palette
         div {
-            id("unknown-server"); col(); gap(10.px); p(14.px); rounded(12.px)
+            id("unknown-server"); col(); gap(10.px); p(14.px); corners(14.px)
             bg(if (server.changed) palette.danger.withAlpha(0.10f) else palette.surface)
             text(if (server.changed) "Your server has a new code" else "Is this your server?") { size(16.px); weight(FontWeight.SemiBold) }
             text(
@@ -273,7 +258,7 @@ class AccountView(
                     "again. If not, it may be somebody else's machine. Nothing was sent to it yet."
                 else "It is in your own network, where nobody but you can vouch for it. Nothing was sent to it yet.",
             ) { size(13.px); color(palette.textMuted) }
-            text("Compare this code with the one that kpui Server shows under \"Connect a phone\":") { size(13.px); color(palette.textMuted) }
+            text("Compare this code with the one that kpui Server shows under “Connect a phone”:") { size(13.px); color(palette.textMuted) }
             text(server.code) { size(20.px); weight(FontWeight.SemiBold) }
             div {
                 row(); gap(10.px); wrap()
@@ -292,7 +277,7 @@ class AccountView(
     private fun Div.signedIn(account: Account) {
         val palette = theme.palette
         div {
-            id("account-who"); col(); gap(4.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("account-who"); col(); gap(4.px); p(14.px); corners(14.px); bg(palette.surface)
             text(account.displayName) { size(16.px); weight(FontWeight.SemiBold) }
             text("${account.username} on ${backend.server.removePrefix("https://")}") { size(13.px); color(palette.textMuted) }
             sync?.let { text(describe(it.status)) { size(13.px); color(palette.textMuted) } }
@@ -347,7 +332,7 @@ class AccountView(
             div {
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(if (device.current) "${device.name} (this device)" else device.name) { size(15.px); ellipsis() }
-                text("${platformName(device.platform)} · last seen ${device.lastSeenOn}") { size(13.px); color(palette.textMuted) }
+                text("${platformName(device.platform)} · last seen ${dayWords(device.lastSeenOn, now())}") { size(13.px); color(palette.textMuted) }
             }
             if (revoking == device) {
                 button("Cancel", ButtonVariant.Ghost) { id("revoke-cancel"); onClick { revoking = null } }
@@ -377,19 +362,10 @@ class AccountView(
     private fun describe(status: SyncStatus): String = when (status) {
         SyncStatus.Off -> "Not syncing."
         SyncStatus.Syncing -> "Syncing…"
-        is SyncStatus.Synced -> "Synced ${ago(status.at)}."
+        is SyncStatus.Synced -> "Synced ${agoWords(status.at, now())}."
         is SyncStatus.Offline -> "Offline: changes go up once the server can be reached."
         is SyncStatus.Outdated -> "Not syncing until the ${if (status.what == Outdated.App) "app" else "server"} is updated."
         is SyncStatus.Failed -> "Not everything synced: ${status.message}"
-    }
-
-    private fun ago(at: Long): String {
-        val minutes = ((now() - at) / 60_000L).coerceAtLeast(0)
-        return when {
-            minutes < 1 -> "just now"
-            minutes < 60 -> "$minutes min ago"
-            else -> "${minutes / 60} h ago"
-        }
     }
 
     private fun platformName(platform: String) = when (platform) {
@@ -408,9 +384,5 @@ class AccountView(
         people.release()
         data.release()
         super.release()
-    }
-
-    private companion object {
-        const val BACK = "M15 5l-7 7 7 7"
     }
 }

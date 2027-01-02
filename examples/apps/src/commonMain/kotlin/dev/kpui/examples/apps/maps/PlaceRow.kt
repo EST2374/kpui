@@ -1,7 +1,9 @@
 package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
+import dev.kpui.examples.apps.loadingRows
 import kotlin.math.roundToInt
+import dev.kpui.examples.apps.AppIcons
 
 /**
  * What a row of the search says about [place], the same under the map's field and under those of
@@ -22,6 +24,9 @@ internal fun Div.placeRow(place: MapPlace, here: GeoPoint?, recent: Boolean) {
     rowWords(place.name, place.detail, place.awayFrom(here)) { for (mode in small) mark(mode, SMALL_SIGN) }
 }
 
+/** Where the places a search finds will be, laid out as their rows are. */
+internal fun Div.loadingPlaces() = loadingRows("Searching", lead = SIGN.px) { gap(12.px); px(16.px); h(56.px) }
+
 /** The words of a row: [name], under it [marks] and [detail], and [away] at the end. */
 internal fun Div.rowWords(name: String, detail: String, away: String? = null, marks: Div.() -> Unit = {}) {
     val palette = theme.palette
@@ -35,6 +40,17 @@ internal fun Div.rowWords(name: String, detail: String, away: String? = null, ma
         }
     }
     if (away != null) text(away) { size(12.px); flexNone(); color(palette.textMuted) }
+}
+
+/** Whether what a line stands for is folded out under it ([open]): an arrow at the line's end. */
+internal fun Div.foldSign(open: Boolean, ink: Color): Icon =
+    icon(if (open) AppIcons.ChevronUp else AppIcons.ChevronDown) { size(13.px); stroke(2f); color(ink); flexNone() }
+
+/** The words of a button that goes to what was before ([back]) or comes after, with an arrow on that side. */
+internal fun Div.pageWords(words: String, back: Boolean) {
+    if (back) icon(AppIcons.Back) { size(14.px); stroke(2f) }
+    text(words)
+    if (!back) icon(AppIcons.Chevron) { size(14.px); stroke(2f) }
 }
 
 private fun Div.mark(mode: LegMode, size: Float) {

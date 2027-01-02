@@ -9,7 +9,6 @@ import dev.kpui.examples.apps.launcher.AppShortcut
 import dev.kpui.examples.apps.launcher.LauncherApp
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.withAppNavigation
-import dev.kpui.examples.apps.withAppSnackbars
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 
@@ -562,7 +561,7 @@ class IsleModel(
 }
 
 /** The look of the components here: the apps' bars and snackbars, larger corners. */
-private fun Theme.isle(): Theme = withAppNavigation().withAppSnackbars().run {
+private fun Theme.isle(): Theme = withAppNavigation().run {
     copy(
         metrics = metrics.copy(radius = 10.px, controlHeight = 38.px),
         // Four seasons side by side in a phone's card.

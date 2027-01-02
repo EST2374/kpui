@@ -1,36 +1,32 @@
 package dev.kpui.examples.apps.pdf
 
 import dev.kpui.*
-import dev.kpui.examples.apps.AppThemes
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.barButton
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.FeedbackButton
+import dev.kpui.examples.apps.kpuiThemes
+import dev.kpui.examples.apps.searchPill
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
 /** The reader's accent: the red a PDF's icon has everywhere. */
-private val pdfAccent = rgb(0xC0483E)
+private val pdfAccent = rgb(0xBF473D)
 
 /** The reader's light and dark theme, starting in [mode]. The pages stay as their paper is. */
-fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes = AppThemes(
-    light = Theme.light().withAccent(pdfAccent, onAccent = Color.White).let {
-        it.copy(palette = it.palette.copy(window = rgb(0xE9E9E6), surface = Color.White, text = rgb(0x111111)))
-    },
-    dark = Theme.dark().withAccent(rgb(0xE5766C), onAccent = rgb(0x2A0906)).let {
-        it.copy(palette = it.palette.copy(window = rgb(0x0C0C0C), surface = rgb(0x1F1F1F)))
-    },
-    mode = mode,
-)
+fun pdfThemes(mode: ThemeMode = ThemeMode.System): Themes =
+    kpuiThemes(mode, accentLight = pdfAccent, accentDark = rgb(0xE5766C), onAccentDark = rgb(0x2A0906))
 
 /** The reader's own icons, outlines on the 24 unit grid of [AppIcons]. */
 internal object PdfIcons {
     const val Document = "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6"
     const val Pages = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
     const val Open = "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"
-    const val Up = "M5 15l7-7 7 7"
-    const val Down = "M5 9l7 7 7-7"
-    const val Forward = "M9 5l7 7-7 7"
+    const val Up = AppIcons.ChevronUp
+    const val Down = AppIcons.ChevronDown
+    const val Forward = AppIcons.Chevron
 }
 
 /** Where a page of [page]'s shape lies in a box [width] × [height]: as large as fits, in its middle. */
@@ -107,7 +103,27 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
 
     private fun Div.reader() {
         val status = model.status
-        topBar((status as? PdfStatus.Open)?.document)
+        // The page of a document stands still below the bar, which so has no line and no ground
+        // (docs/LOOK.md, "The top is the page's"): the paper stands out by itself.
+        underTop(bar = {
+            val document = (status as? PdfStatus.Open)?.document
+            if (document == null) readerBar(null) else themed(forAName(theme)) { readerBar(document) }
+        }) { room ->
+            pt(room)
+            document(status)
+        }
+    }
+
+    // The last theme [forAName] was asked with, and what it made of it: a new one would be another theme.
+    private var named: Pair<Theme, Theme>? = null
+
+    /** [theme] for a bar with a file's name, which is longer than an app's and wanted whole beside the buttons. */
+    private fun forAName(theme: Theme): Theme {
+        named?.let { (from, made) -> if (from === theme) return made }
+        return theme.styled { rule("topbar.title") { textSize(16.px) } }.also { named = theme to it }
+    }
+
+    private fun Div.document(status: PdfStatus) {
         when (status) {
             PdfStatus.Empty -> notice(
                 "No document open",
@@ -134,11 +150,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         }
     }
 
-    private fun Div.topBar(document: PdfDocument?) = div {
-        val palette = theme.palette
-        row(); itemsCenter(); h(56.px); pl(if (onClose == null) 20.px else 8.px); pr(8.px); gap(2.px); flexNone()
-        if (onClose != null) barButton("close", AppIcons.Back, "Back") { onClose() }
-        text(document?.name ?: "PDF reader") { flex1(); size(if (document == null) 22.px else 16.px); weight(FontWeight.Medium); ellipsis() }
+    private fun Div.readerBar(document: PdfDocument?) = topBar(document?.name ?: "PDF reader", onBack = onClose) {
         if (document != null) {
             barButton("search", AppIcons.Search, "Search") { if (model.searching) model.closeSearch() else model.openSearch() }
             barButton("all-pages", PdfIcons.Pages, "All pages") {
@@ -150,24 +162,6 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         }
         if (model.canPick) barButton("open", PdfIcons.Open, "Open a PDF") { model.pick() }
         child(feedback)
-        // The bar's line shows only over pages, which may be as light as the bar.
-        if (document != null) {
-            borderB(1.px); borderColor(palette.border)
-        }
-    }
-
-    private fun ParentElement.barButton(key: String, path: String, name: String, enabled: Boolean = true, onTap: () -> Unit) = div {
-        val palette = theme.palette
-        id(key); size(44.px); flexNone(); row(); center(); roundedFull()
-        role(Role.Button); label(name)
-        if (enabled) {
-            cursorPointer()
-            active { bg(palette.surfacePressed) }
-            onClick { onTap() }
-        } else {
-            opacity(0.35f)
-        }
-        icon(path) { size(22.px); stroke(1.8f); color(palette.text) }
     }
 
     // A status that is a sentence or two: nothing open, or nothing that can be opened.
@@ -199,7 +193,7 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         div {
             row(); gap(8.px); itemsCenter(); w(100.percent); maxW(320.px)
             textField(password, placeholder = "Password", style = {
-                password(); flex1(); minW(0.px); h(44.px)
+                password(); flex1(); minW(0.px)
                 onSubmit { unlock() }
             }) { password = it }
             button("Open", ButtonVariant.Primary, enabled = password.isNotEmpty()) { id("unlock"); onClick { unlock() } }
@@ -297,7 +291,6 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         val palette = theme.palette
         val count = document.pages.size
         row(); itemsCenter(); justifyBetween(); h(52.px); px(8.px); flexNone()
-        borderT(1.px); borderColor(palette.border)
         barButton("previous-page", AppIcons.Back, "Previous page", enabled = model.page > 0) { model.step(-1) }
         div {
             id("page-number"); row(); center(); h(36.px); px(16.px); roundedFull(); cursorPointer(); bg(palette.surface)
@@ -345,17 +338,15 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
         // The reader is the first screen, where the `navHost` leaves back to the system: without
         // a handler here, back would close the document instead of the search.
         onBack { model.back() }
-        borderB(1.px); borderColor(palette.border)
         if (!document.searchable) {
             text("Searching the text needs Android 15.") { flex1(); size(13.px); color(palette.textMuted) }
             barButton("search-close", AppIcons.Close, "Close the search") { model.closeSearch() }
             return@div
         }
-        textField(model.query, placeholder = "Search the document", style = {
-            includeComposition(); autoFocus(); flex1(); minW(0.px); h(40.px); px(14.px); roundedFull()
-            border(0.px, Color.Transparent)
-            onSubmit { model.stepMatch(1) }
-        }) { model.search(it) }
+        searchPill(
+            model.query, "Search the document", "document-search", onSubmit = { model.stepMatch(1) }, backEmpties = false,
+            style = { flex1(); minW(0.px) }, field = { autoFocus() },
+        ) { model.search(it) }
         val matches = model.matches
         val counted = when {
             model.query.isBlank() -> ""
@@ -375,10 +366,10 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
     // -----------------------------------------------------------------------------------------
 
     // The pages run on under the bar and the status bar (docs/LOOK.md, "The top is the page's").
-    private fun Div.pages() = underTop(height = 56.px, bar = {
+    private fun Div.pages() = underTop(height = HEADER.px, bar = {
         div {
-            row(); itemsCenter(); h(56.px); px(12.px); gap(6.px); flexNone()
-            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") { size(20.px); weight(FontWeight.Medium) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
+            topHeading(back = { barButton("pages-back", AppIcons.Back, "Back") { model.back() } }) { text("Pages") }
         }
     }) { room -> pageTiles(room) }
 
@@ -411,7 +402,8 @@ class PdfView(val model: PdfModel, val themes: Themes = pdfThemes(), private val
                     }
                     text("${index + 1}") {
                         size(12.px); textCenter(); weight(if (shown) FontWeight.SemiBold else FontWeight.Normal)
-                        color(if (shown) palette.accent else palette.textMuted)
+                        // The ground of the chosen page is the accent, thinned: the accent itself is not read on it.
+                        color(if (shown) palette.text else palette.textMuted)
                     }
                 }
             }

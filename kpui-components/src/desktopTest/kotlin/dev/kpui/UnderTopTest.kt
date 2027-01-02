@@ -159,6 +159,27 @@ class UnderTopTest {
     }
 
     @Test
+    fun aTitleInABarBuiltByHandIsThatOfATopBar() {
+        class Page(val byHand: Boolean, val themes: Themes) : View() {
+            override fun render(): Element = surface(themes) {
+                col()
+                underTop(bar = {
+                    if (byHand) div { row(); h(60.px); px(12.px); topHeading { text("Trip to Graz") } } else topBar("Trip to Graz", onBack = { })
+                }) { div { flex1() } }
+            }
+        }
+        fun title(byHand: Boolean, theme: Theme = Theme.light()): Rect {
+            host?.dispose()
+            return open(Page(byHand, Themes(theme, theme))).find { it.text == "Trip to Graz" }.single().bounds
+        }
+        // A line is as high as its text's size asks for and as wide as its weight makes it.
+        val made = title(byHand = false)
+        assertEquals(made.size, title(byHand = true).size)
+        val large = Theme.light().styled { rule("undertop.heading") { textSize(40.px) } }
+        assertEquals(made.height * 2f, title(byHand = true, large).height, 0.5f, "a rule sets another size")
+    }
+
+    @Test
     fun whatFloatsIsCutAsTheThemeCutsItsSurfaces() {
         val square = Theme.light().withCorners(CornerStyle.Square)
         val drop = Theme.light().withCorners(CornerStyle.Drop)
