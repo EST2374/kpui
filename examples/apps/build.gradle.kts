@@ -14,11 +14,12 @@ val skikoRuntime: String by extra
 // desktop and Android only, and most of them use Java's classes. Those that no longer do (roadmap
 // M11, part 5) are built for Linux without a JVM too; examples/apps-native has their programs.
 
-// The apps that take what they need of a system from examples/platform. They and what lies beside
+// The apps that take what they need of a system from examples/platform (`skin` is the calculator's
+// skins, which other apps are to get). They and what lies beside
 // the apps' folders are commonMain, which the compiler keeps free of `java.*`. The other apps lie
 // in the same folder and are compiled as jvmMain, for the JVM's desktop and Android. An app that
 // moves is added here; its few files that need the JVM go to src/jvmMain.
-val movedApps = setOf("notes", "weather")
+val movedApps = setOf("calculator", "clock", "notes", "skin", "weather")
 val appsFolder = "dev/kpui/examples/apps"
 
 // Of an app that has not moved, what those that have need of it: the maps' tiles, which lie under

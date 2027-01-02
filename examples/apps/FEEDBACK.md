@@ -589,6 +589,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Android), their common code compiles against `java.math.BigDecimal`, which a Kotlin/Native
     or browser build of the apps would lose. Not kpui's to solve, but an app on all of kpui's
     targets would need a library for it.
+    *Done:* `Decimal` in `examples/platform` (roadmap M11, part 5): Java's `BigDecimal` on the
+    JVM and on Android, and one written in Kotlin that gives the same digits and scales on Linux
+    and in a browser. The calculator counts with it on all of them.
 46. **8 again.** `id("expression")` inside the display's `text { }` hit the same message as
     in T1; the tests find the display's text by what it shows instead.
     *Done:* as point 8.
@@ -1738,6 +1741,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     results held to the JVM's), later also `File` on a disk in memory, `TimeZone`, `Calendar`,
     zip archives and a little of `java.time`, with which all but the editor run. *Would help:* a decimal type and a time zone in kpui's or Kotlin's common
     library, and `examples/apps` with a real browser target once fewer branches touch it.
+    *Done in part:* the decimal type and the time zone are `Decimal` and `Zone` of
+    `examples/platform`; the page's `BigDecimal` and `TimeZone` are those now, and the calculator
+    and the clock need no stand-in any more. The other stand-ins stay until their apps move.
 208. **A soft shadow under small text shows as copies of the text (isle in the browser).** The
     GPU renderers make a text's blurred shadow from 17 copies of its glyphs in two rings
     (`drawSoftGlyphShadow`). Under the island's date, 17 px tall with a blur of 12, the copies
