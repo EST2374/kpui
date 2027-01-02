@@ -344,7 +344,7 @@ class ZoomPan internal constructor(
     // Paint: what the content paints by, the box it paints in, the settle's next frame
     // -----------------------------------------------------------------------------------------
 
-    override fun pushChildTransform(childOrigin: Point, cx: Window): Boolean {
+    override fun pushChildTransform(childX: Float, childY: Float, cx: Window): Boolean {
         val mem = memoryOf(cx)
         val s = node.style
         // The box the content fills, from this frame's layout: the pivot and the pan's range
@@ -355,8 +355,8 @@ class ZoomPan internal constructor(
         // The content zooms about its middle, a point of the layout; the transforms around (a
         // pager's shift, a zoom outside this one) apply after this one. The pan is the
         // finger's, in what is painted, so it is taken back by the scale around.
-        val centerX = childOrigin.x + s.borderWidths.left + s.padding.left + mem.width / 2f
-        val centerY = childOrigin.y + s.borderWidths.top + s.padding.top + mem.height / 2f
+        val centerX = childX + s.borderWidths.left + s.padding.left + mem.width / 2f
+        val centerY = childY + s.borderWidths.top + s.padding.top + mem.height / 2f
         val outer = cx.paintScale()
         cx.pushPaintTransform(
             mem.scale,

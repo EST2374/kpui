@@ -212,9 +212,18 @@ class BenchmarksTest {
         // limits are several times what the frames need here, and a fraction of what they
         // took while every scrolled frame rendered its view again (roadmap M2).
         val list = measurement("bigList", "steady").samples.map { it.allocatedBytes }.sorted()
-        val editor = measurement("textHeavy", "scroll").samples.map { it.allocatedBytes }.sorted()
         assertTrue(list[list.size / 2] < 16_000, "scrolling ${small.listRows} cached rows allocated $list bytes")
-        assertTrue(editor[editor.size / 2] < 128_000, "scrolling in one new line of text allocated $editor bytes")
+        // The editor as the benchmark runs it, 200 lines of twenty texts of which one is new in
+        // a frame, and warm: only then does the frame show what every painted box costs. It took
+        // 39 kB while each box made a Rect and a Point and each measured text two lambdas and
+        // boxed numbers, and 23 kB without them.
+        val whole = BenchmarkRunner(
+            DesktopBenchmarkHost(),
+            BenchmarkConfig(editorLines = 1_000, warmupFrames = 30, measuredFrames = 20),
+        )
+        val editor = whole.run("textHeavy").measurements.single { it.name == "scroll" }
+            .samples.map { it.allocatedBytes }.sorted()
+        assertTrue(editor[editor.size / 2] < 30_000, "scrolling in one new line of text allocated $editor bytes")
     }
 
     @Test

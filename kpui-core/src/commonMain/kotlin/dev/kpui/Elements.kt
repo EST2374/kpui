@@ -256,10 +256,28 @@ class Text(content: String) : Element(), Styled {
         this.runs = runs
         natural = null
         painted = null
-        return LayoutNode(style, measure = { knownWidth, _, availableWidth, _ ->
+        val measuring = measuring ?: Measuring().also { measuring = it }
+        measuring.cx = cx
+        return LayoutNode(style, measure = measuring).apply {
+            // A paragraph from the right is the mirror image of its box: padding and border too.
+            rtl = textStyle.direction == TextDirection.Rtl
+            baseline = measuring
+        }
+    }
+
+    // What the layout asks of this text, its size and its baseline, as one object that stays
+    // with the element and answers in plain numbers ([LeafMeasure]). It reads what the last
+    // [buildLayout] resolved, as the node that call made is the one that is asked.
+    private var measuring: Measuring? = null
+
+    private inner class Measuring : LeafMeasure() {
+        lateinit var cx: Window
+
+        override fun measurePacked(knownWidth: Float, knownHeight: Float, availableWidth: Float, availableHeight: Float): Long {
+            val textStyle = resolved
             val layout = when {
                 oneLine -> cx.text.layout(content, textStyle, runs, Float.POSITIVE_INFINITY, 1, ellipsis).also { natural = it }
-                knownWidth != null -> layoutAt(knownWidth, cx)
+                !knownWidth.isNaN() -> layoutAt(knownWidth, cx)
                 // With its ellipsis: where a hard break cuts the text off, the ellipsis takes room
                 // at any width, and painting needs that room to show every letter before it.
                 availableWidth.isInfinite() ->
@@ -272,13 +290,12 @@ class Text(content: String) : Element(), Styled {
                     else cx.text.layout(content, textStyle, runs, max(availableWidth, ceil(floor)), maxLines, ellipsis)
                 }
             }
-            Size(knownWidth ?: if (oneLine) layout.width else ceil(layout.width), layout.height)
-        }).apply {
-            // A paragraph from the right is the mirror image of its box: padding and border too.
-            rtl = textStyle.direction == TextDirection.Rtl
-            // At the width painting lays it out at, so the layout comes from the cache.
-            baseline = BaselineFunction { width, _ -> layoutAt(width, cx).firstBaseline }
+            val width = if (!knownWidth.isNaN()) knownWidth else if (oneLine) layout.width else ceil(layout.width)
+            return packSize(width, layout.height)
         }
+
+        // At the width painting lays it out at, so the layout comes from the cache.
+        override fun baseline(width: Float, height: Float): Float = layoutAt(width, cx).firstBaseline
     }
 
     /**
@@ -404,7 +421,7 @@ class Text(content: String) : Element(), Styled {
             val focused = cx.isFocusVisible(id)
             while (at < ends[n]) {
                 val bounds = cx.transformedBounds(x + boxes[at], y + boxes[at + 1], boxes[at + 2], boxes[at + 3])
-                cx.pushHitbox(id, bounds, link)
+                cx.pushHitbox(id, bounds.x, bounds.y, bounds.width, bounds.height, link)
                 cx.popHitbox()
                 if (focused) {
                     val color = spanStyle(spans[n]).textColor ?: resolved.color
@@ -500,7 +517,9 @@ class Text(content: String) : Element(), Styled {
         }
     }
 
-    override fun paint(origin: Point, cx: Window) {
+    override fun paint(origin: Point, cx: Window) = paintAt(origin.x, origin.y, cx)
+
+    internal override fun paintAt(originX: Float, originY: Float, cx: Window) {
         if (style.display == Display.None) return
         // The same numbers as `boundsAt` and adding up the insets give, without the objects:
         // a page of text paints thousands of these in every frame it scrolls.
@@ -523,11 +542,11 @@ class Text(content: String) : Element(), Styled {
         // The box's corner is a layout point the transforms of the containers around make
         // painted; the insets come along, scaled as everything on the way is.
         val scale = cx.paintScale()
-        val x = origin.x + node.x + style.translateX
-        val y = origin.y + node.y + style.translateY
+        val x = originX + node.x + style.translateX
+        val y = originY + node.y + style.translateY
         val textX = cx.transformedPointX(x) + scale * left
         val textY = cx.transformedPointY(y) + scale * top
-        val look = beginLook(style, origin, cx)
+        val look = beginLook(style, originX, originY, cx)
         if (markCount == 0) {
             cx.scene.text(layout, textX, textY)
         } else {
@@ -551,7 +570,7 @@ class Text(content: String) : Element(), Styled {
                 }
             }
         }
-        if (cx.inspector != null) cx.inspectBox(null, boundsAt(origin, cx), "text \"${content.take(24)}\"")
+        if (cx.inspector != null) cx.inspectBox(null, boundsAt(Point(originX, originY), cx), "text \"${content.take(24)}\"")
         val links = links
         if (links != null) paintLinks(links, layout, x + left, y + top, cx)
         endLook(look, cx)
@@ -692,7 +711,7 @@ class Img(val image: Image) : Element(), Styled {
         if (style.display == Display.None) return
         val bounds = boundsAt(origin, cx)
         if (bounds.isEmpty) return
-        val look = beginLook(style, origin, cx)
+        val look = beginLook(style, origin.x, origin.y, cx)
         paintImage(image, bounds, fit, null, cx, tint, filter)
         endLook(look, cx)
     }
@@ -796,7 +815,7 @@ class Icon(val path: Path, private val viewBox: Float = 24f) : Element(), Styled
         val x = bounds.x + (bounds.width - side) / 2f
         val y = bounds.y + (bounds.height - side) / 2f
         val stroke = strokeWidth
-        val look = beginLook(style, origin, cx)
+        val look = beginLook(style, origin.x, origin.y, cx)
         cx.scene.vector(
             path, x, y, scale, scale,
             fill = if (stroke == null) color else null,
@@ -1054,7 +1073,7 @@ class Canvas(private val draw: PaintScope.() -> Unit) : Element(), Styled {
         // scene) must not take that for another one.
         val width = (bounds.width * cx.scale).roundToInt() / cx.scale
         val height = (bounds.height * cx.scale).roundToInt() / cx.scale
-        val look = beginLook(style, origin, cx)
+        val look = beginLook(style, origin.x, origin.y, cx)
         PaintScope(width, height, textStyle, bounds.origin, cx, parent?.idOrNull ?: holderId, indexInParent).draw()
         endLook(look, cx)
     }

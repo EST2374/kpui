@@ -148,10 +148,12 @@ class SkiaSceneRenderer internal constructor(
         borderColor: Color,
     ) {
         if (width <= 0f || height <= 0f) return
-        val outer = rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft)
+        // Drawn from numbers wherever Skia takes them: an outline object for each box of a page
+        // that scrolls was a good part of what its frame left behind.
+        val corners = radii(topLeft, topRight, bottomRight, bottomLeft)
         if (fill != null) {
             applyFill(fill, x, y, width, height)
-            canvas.drawRRect(outer, paint)
+            canvas.drawRRect(x, y, x + width, y + height, corners, paint)
         }
         val hasBorder = borderTop != 0f || borderRight != 0f || borderBottom != 0f || borderLeft != 0f
         if (hasBorder && !borderColor.isTransparent) {
@@ -160,7 +162,16 @@ class SkiaSceneRenderer internal constructor(
             val innerWidth = max(0f, width - borderLeft - borderRight)
             val innerHeight = max(0f, height - borderTop - borderBottom)
             if (innerWidth <= 0f || innerHeight <= 0f) {
-                canvas.drawRRect(outer, paint)
+                canvas.drawRRect(x, y, x + width, y + height, corners, paint)
+            } else if (isRule(topLeft, topRight, bottomRight, bottomLeft, borderTop, borderRight, borderBottom, borderLeft)) {
+                // What lies between the outer box and the inner one is a plain rectangle.
+                canvas.drawRect(
+                    if (borderRight != 0f) x + innerWidth else x,
+                    if (borderBottom != 0f) y + innerHeight else y,
+                    if (borderLeft != 0f) x + borderLeft else x + width,
+                    if (borderTop != 0f) y + borderTop else y + height,
+                    paint,
+                )
             } else {
                 // The inner outline's radii shrink by the widths of the two borders they join.
                 val inner = rrect(
@@ -168,9 +179,26 @@ class SkiaSceneRenderer internal constructor(
                     max(0f, topLeft - max(borderTop, borderLeft)), max(0f, topRight - max(borderTop, borderRight)),
                     max(0f, bottomRight - max(borderBottom, borderRight)), max(0f, bottomLeft - max(borderBottom, borderLeft)),
                 )
-                canvas.drawDRRect(outer, inner, paint)
+                canvas.drawDRRect(rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), inner, paint)
             }
         }
+    }
+
+    /**
+     * Whether a border is a line along one side of a box with square corners, as the rule
+     * between the rows of a list is.
+     */
+    private fun isRule(
+        topLeft: Float, topRight: Float, bottomRight: Float, bottomLeft: Float,
+        top: Float, right: Float, bottom: Float, left: Float,
+    ): Boolean {
+        if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) return false
+        var sides = 0
+        if (top != 0f) sides++
+        if (right != 0f) sides++
+        if (bottom != 0f) sides++
+        if (left != 0f) sides++
+        return sides == 1
     }
 
     override fun shadow(
@@ -186,7 +214,7 @@ class SkiaSceneRenderer internal constructor(
         canvas.save()
         // The shadow only shows outside the box, even if the box itself is translucent.
         canvas.clipRRect(
-            rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), ClipMode.DIFFERENCE, true,
+            x, y, x + width, y + height, radii(topLeft, topRight, bottomRight, bottomLeft), ClipMode.DIFFERENCE, true,
         )
         resetPaint()
         paint.color = shadow.color.argb
@@ -277,7 +305,7 @@ class SkiaSceneRenderer internal constructor(
         canvas.save()
         if (topLeft != 0f || topRight != 0f || bottomRight != 0f || bottomLeft != 0f) {
             canvas.clipRRect(
-                rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), ClipMode.INTERSECT, true,
+                x, y, x + width, y + height, radii(topLeft, topRight, bottomRight, bottomLeft), ClipMode.INTERSECT, true,
             )
         }
         canvas.drawImageRect(
@@ -462,7 +490,7 @@ class SkiaSceneRenderer internal constructor(
             canvas.clipRect(rect(x, y, width, height), ClipMode.INTERSECT, true)
         } else {
             canvas.clipRRect(
-                rrect(x, y, width, height, topLeft, topRight, bottomRight, bottomLeft), ClipMode.INTERSECT, true,
+                x, y, x + width, y + height, radii(topLeft, topRight, bottomRight, bottomLeft), ClipMode.INTERSECT, true,
             )
         }
     }

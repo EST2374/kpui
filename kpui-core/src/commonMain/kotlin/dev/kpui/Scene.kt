@@ -85,11 +85,23 @@ class Scene {
         fill: Fill?,
         borderWidths: Edges = Edges.Zero,
         borderColor: Color = Color.Transparent,
+    ) = quad(bounds.x, bounds.y, bounds.width, bounds.height, radii, fill, borderWidths, borderColor)
+
+    /** [quad] of a box given as numbers: a box that scrolls is at another place in every frame. */
+    internal fun quad(
+        x: Float, y: Float, width: Float, height: Float,
+        radii: Corners,
+        fill: Fill?,
+        borderWidths: Edges,
+        borderColor: Color,
     ) {
         val at = begin(QUAD)
-        putRect(at, bounds)
-        putCorners(at + 4, radii)
         val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = width
+        f[at + 3] = height
+        putCorners(at + 4, radii)
         f[at + 8] = borderWidths.top
         f[at + 9] = borderWidths.right
         f[at + 10] = borderWidths.bottom
@@ -99,9 +111,17 @@ class Scene {
     }
 
     /** A drop shadow behind a box. */
-    fun shadow(bounds: Rect, radii: Corners, shadow: BoxShadow) {
+    fun shadow(bounds: Rect, radii: Corners, shadow: BoxShadow) =
+        shadow(bounds.x, bounds.y, bounds.width, bounds.height, radii, shadow)
+
+    /** [shadow] of a box given as numbers. */
+    internal fun shadow(x: Float, y: Float, width: Float, height: Float, radii: Corners, shadow: BoxShadow) {
         val at = begin(SHADOW)
-        putRect(at, bounds)
+        val f = floats
+        f[at] = x
+        f[at + 1] = y
+        f[at + 2] = width
+        f[at + 3] = height
         putCorners(at + 4, radii)
         objects[objectCount++] = shadow
     }

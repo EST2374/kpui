@@ -784,13 +784,23 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     // [direction] is kept apart from the fonts, since the same letters make other runs in a
     // paragraph that runs the other way.
     private data class Key(
-        val text: String,
-        val font: FontId,
-        val size: Float,
-        val faces: List<Int>? = null,
-        val direction: TextDirection = TextDirection.Ltr,
-        val tabularNums: Boolean = false,
+        var text: String,
+        var font: FontId,
+        var size: Float,
+        var faces: List<Int>? = null,
+        var direction: TextDirection = TextDirection.Ltr,
+        var tabularNums: Boolean = false,
     )
+
+    // The one key that changes: what a shaped text is looked up with. Most texts that are laid
+    // out were shaped before, at another width or in a row that scrolled out of sight, and
+    // those make no key; the keys in the maps are made when a text is stored and stay as they are.
+    private val asked = Key("", FontId(0), 0f)
+
+    // The lines of the layout that is being made and the runs of the line that is: lists kept
+    // for the next one, since a layout keeps both as arrays of their own.
+    private val lineScratch = ArrayList<TextLine>()
+    private val pieceScratch = ArrayList<GlyphRun>()
 
     // Two generations: when the newer one is full, the older one is dropped. What is still in
     // use moves over as it is asked for.
@@ -828,7 +838,8 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         val paints = if (styles == null) null else arrayOfNulls<RunPaint>(styles.size)
         val bounded = maxWidth.isFinite()
         val paragraphs = shaped.paragraphs
-        val lines = ArrayList<TextLine>(paragraphs.size)
+        val lines = lineScratch
+        lines.clear()
         var top = 0f
         // A width moves lines that are centred, at the right or run from the right, and decides
         // where an ellipsis goes; every other line is the same at any width it fits in.
@@ -865,6 +876,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
             shaped.text, shaped, lines.toTypedArray(), style.color, style.underline, style.strikethrough, metrics,
             style.shadow,
         )
+        lines.clear()
         layout.widthFree = widthFree
         return layout
     }
@@ -884,8 +896,11 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     ): TextLine {
         val rtl = paragraph.rtl
         val visibleEnd = paragraph.trimmed(from, to)
-        val pieces = ArrayList<GlyphRun>(paragraph.runs.size + 1)
-        for (run in paragraph.runs) {
+        val pieces = pieceScratch
+        pieces.clear()
+        val shapedRuns = paragraph.runs
+        for (r in shapedRuns.indices) {
+            val run = shapedRuns[r]
             if (run.end <= from || run.start >= to) continue
             var piece = run.slice(from, to)
             var spaces: GlyphRun? = null
@@ -906,6 +921,7 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
         }
         if (dots != null) pieces.add(dots)
         val runs = pieces.toTypedArray()
+        pieces.clear()
         reorder(runs)
         var runPaints: Array<RunPaint?>? = null
         if (styles != null && paints != null) {
@@ -1144,8 +1160,19 @@ class ShapedTextSystem(private val fonts: FontSystem, private val shaper: TextSh
     private fun shape(
         text: String, font: FontId, size: Float, faces: List<Int>?, direction: TextDirection, tabularNums: Boolean,
     ): ShapedText {
+        val lookup = asked
+        lookup.text = text
+        lookup.font = font
+        lookup.size = size
+        lookup.faces = faces
+        lookup.direction = direction
+        lookup.tabularNums = tabularNums
+        val known = recent[lookup]
+        // The key that is kept holds neither the text nor the fonts' list of the last question.
+        lookup.text = ""
+        lookup.faces = null
+        if (known != null) return known
         val key = Key(text, font, size, faces, direction, tabularNums)
-        recent[key]?.let { return it }
         val shaped = older[key] ?: ShapedText(text, paragraphs(text, font, size, faces, direction, tabularNums))
         if (recent.size >= GENERATION) {
             val dropped = older

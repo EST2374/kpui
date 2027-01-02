@@ -77,9 +77,21 @@ object SkiaFonts : FontSystem {
         "sans-serif" to arrayOf("Segoe UI", "Helvetica Neue", "Arial", "Noto Sans", "DejaVu Sans"),
     )
 
+    // The last font asked for and the last metrics, with their answers: the texts of a page
+    // mostly ask for the same as the text before them, and each question made a key to look
+    // the answer up with. Nothing that was answered once is ever answered differently.
+    private var lastFamily: String? = null
+    private var lastWeight = -1
+    private var lastItalic = false
+    private var lastFont = FontId(0)
+    private var lastMetricsFont = FontId(0)
+    private var lastMetricsSize = 0f
+    private var lastMetrics: FontMetrics? = null
+
     @Synchronized
-    override fun font(family: String?, weight: FontWeight, italic: Boolean): FontId =
-        requested.getOrPut(Request(family, weight.value, italic)) {
+    override fun font(family: String?, weight: FontWeight, italic: Boolean): FontId {
+        if (weight.value == lastWeight && italic == lastItalic && family == lastFamily) return lastFont
+        val font = requested.getOrPut(Request(family, weight.value, italic)) {
             val style = FontStyle(weight.value, FontWidth.NORMAL, if (italic) FontSlant.ITALIC else FontSlant.UPRIGHT)
             var typeface: Typeface? = family?.let { match(it, style) }
             if (typeface == null && family != null) {
@@ -99,6 +111,12 @@ object SkiaFonts : FontSystem {
             val slant = italic && found.fontStyle.slant == FontSlant.UPRIGHT
             register(Face(found, embolden, slant))
         }
+        lastFamily = family
+        lastWeight = weight.value
+        lastItalic = italic
+        lastFont = font
+        return font
+    }
 
     /** The face of [family] closest to [style], the way Skia's font collections look it up. */
     private fun match(family: String, style: FontStyle): Typeface? {
@@ -176,19 +194,27 @@ object SkiaFonts : FontSystem {
     }
 
     @Synchronized
-    override fun metrics(font: FontId, size: Float): FontMetrics = metrics.getOrPut(key(font, size)) {
-        val skia = skiaFont(font, size).metrics
-        // What a font does not say about its lines, Skia's paragraphs derive like this.
-        val thickness = skia.underlineThickness?.takeIf { it > 0f } ?: (size / 14f)
-        FontMetrics(
-            ascent = -skia.ascent,
-            descent = skia.descent,
-            leading = skia.leading,
-            underlineOffset = skia.underlinePosition?.takeIf { it > 0f } ?: thickness,
-            strikeoutOffset = -(skia.strikeoutPosition ?: (skia.xHeight / -2f)),
-            lineThickness = thickness,
-            strikeoutThickness = skia.strikeoutThickness?.takeIf { it > 0f } ?: thickness,
-        )
+    override fun metrics(font: FontId, size: Float): FontMetrics {
+        val last = lastMetrics
+        if (last != null && font == lastMetricsFont && size == lastMetricsSize) return last
+        val found = metrics.getOrPut(key(font, size)) {
+            val skia = skiaFont(font, size).metrics
+            // What a font does not say about its lines, Skia's paragraphs derive like this.
+            val thickness = skia.underlineThickness?.takeIf { it > 0f } ?: (size / 14f)
+            FontMetrics(
+                ascent = -skia.ascent,
+                descent = skia.descent,
+                leading = skia.leading,
+                underlineOffset = skia.underlinePosition?.takeIf { it > 0f } ?: thickness,
+                strikeoutOffset = -(skia.strikeoutPosition ?: (skia.xHeight / -2f)),
+                lineThickness = thickness,
+                strikeoutThickness = skia.strikeoutThickness?.takeIf { it > 0f } ?: thickness,
+            )
+        }
+        lastMetricsFont = font
+        lastMetricsSize = size
+        lastMetrics = found
+        return found
     }
 
     private fun key(font: FontId, size: Float): Long = key(font, size.toRawBits())

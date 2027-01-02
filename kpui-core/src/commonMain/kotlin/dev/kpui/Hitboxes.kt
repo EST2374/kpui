@@ -293,7 +293,11 @@ internal class HitboxList {
     }
 
     /** Appends a hitbox for [bounds], of which [clip] leaves a part visible, and returns its index. */
-    fun add(id: ElementId, element: Div, bounds: Rect, clip: Rect?, parent: Int, clipDepth: Int): Int {
+    fun add(id: ElementId, element: Div, bounds: Rect, clip: Rect?, parent: Int, clipDepth: Int): Int =
+        add(id, element, bounds.x, bounds.y, bounds.width, bounds.height, clip, parent, clipDepth)
+
+    /** [add] of a box given as numbers, as a box that is painted has them. */
+    fun add(id: ElementId, element: Div, x: Float, y: Float, width: Float, height: Float, clip: Rect?, parent: Int, clipDepth: Int): Int {
         reserve(size + 1)
         val index = size++
         ids[index] = id
@@ -307,10 +311,10 @@ internal class HitboxList {
         if (element.isInert) inertElements++
         if (element.hasTouchOutset) outsetElements++
         val at = index * 8
-        rects[at] = bounds.x
-        rects[at + 1] = bounds.y
-        rects[at + 2] = bounds.width
-        rects[at + 3] = bounds.height
+        rects[at] = x
+        rects[at + 1] = y
+        rects[at + 2] = width
+        rects[at + 3] = height
         if (element.hasTouchOutset) clipOutset(at, element, clip) else clipTo(at, clip)
         return index
     }
