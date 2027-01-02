@@ -1344,6 +1344,8 @@ class LauncherView(
         if (upright) {
             top(Fraction(0.5f)); mt((-long / 2).px); w(wide.px); h(long.px); cursor(Cursor.ResizeHorizontal)
             if (edge == WidgetEdge.Left) left((-HANDLE_REACH).px) else right((-HANDLE_REACH).px)
+            // A widget as wide as the page has these where Android's back gesture starts.
+            systemGestureExclusion()
         } else {
             left(Fraction(0.5f)); ml((-long / 2).px); w(long.px); h(wide.px); cursor(Cursor.ResizeVertical)
             if (edge == WidgetEdge.Top) top((-HANDLE_REACH).px) else bottom((-HANDLE_REACH).px)
