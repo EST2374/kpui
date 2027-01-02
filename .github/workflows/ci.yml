@@ -16,8 +16,8 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # A slow runner took 35 minutes before the editor's newer tests came, which add some more.
-    timeout-minutes: 60
+    # 32 minutes on a fast runner with a warm cache; a slow one with a cold cache took 58.
+    timeout-minutes: 90
     env:
       # The commit of SDL's tag release-3.4.18. A tag can be moved to other code, and this one is
       # built and installed with sudo, so the clone is compared with it. It is in the cache's key
@@ -38,6 +38,17 @@ jobs:
           git -C "$RUNNER_TEMP/commits" fetch --quiet --no-tags --filter=tree:0 \
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$BASE" "$HEAD"
           GIT_DIR="$RUNNER_TEMP/commits" .github/scripts/commit-identity.sh "$BASE" "$HEAD"
+
+      # Gradle's and Kotlin's daemons hold some 8 GB by the time the editor's tests and the native
+      # linker run beside them. A runner that is out of its 16 GB is gone without a word of which
+      # task it was ("received a shutdown signal"), so there is room to put aside what sleeps.
+      - name: Add swap
+        run: |
+          sudo fallocate -l 6G /kpui.swap
+          sudo chmod 600 /kpui.swap
+          sudo mkswap /kpui.swap
+          sudo swapon /kpui.swap
+          free -m
 
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
