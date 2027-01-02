@@ -1,19 +1,20 @@
 package dev.kpui.examples.apps.calculator
 
-import java.math.BigDecimal
-import java.math.BigInteger
-import java.math.MathContext
-import java.math.RoundingMode
+import dev.kpui.examples.platform.Decimal
+import dev.kpui.examples.platform.DecimalContext
+import dev.kpui.examples.platform.Rounding
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.pow
 
 /**
  * Evaluates what is typed into a calculator, with decimal numbers that stay exact:
  * `0.1 + 0.2` is `0.3`, not `0.30000000000000004` (APPS-ROADMAP.md, W2). The calculator app and
  * the launcher's search share it.
  *
- * Kotlin's common library has no decimal type; the example apps run only on JVMs (the desktop
- * and Android), so their common code uses `java.math.BigDecimal` (FEEDBACK.md, "Everyday apps").
+ * Kotlin's common library has no decimal type; [Decimal] of examples/platform is one: Java's
+ * `Decimal` on the JVM's desktop and Android, and one written in Kotlin that counts as Java's
+ * does on Linux and in a browser (FEEDBACK.md, "Everyday apps").
  *
  * The grammar: `+ - * / ^` (also `× ÷ −`), `mod` (the remainder, with the sign of what is
  * divided), `C` and `P` (`5C2` is the number of ways to choose 2 of 5, `5P2` to arrange them),
@@ -25,10 +26,17 @@ import kotlin.math.abs
  */
 object Arithmetic {
     /** The precision of every step: 34 digits, far beyond the [format]ted result. */
-    private val context = MathContext.DECIMAL128
+    private val context = DecimalContext(34, Rounding.HALF_EVEN)
+
+    private val ZERO = Decimal(0)
+    private val ONE = Decimal(1)
+
+    // A degree in radians and a radian in degrees, to the digit Java's `Math.toRadians` and `toDegrees` count with.
+    private const val DEGREES_TO_RADIANS = 0.017453292519943295
+    private const val RADIANS_TO_DEGREES = 57.29577951308232
 
     /** The digits a function computed in `Double` is trusted to. */
-    private val doubleContext = MathContext(15, RoundingMode.HALF_EVEN)
+    private val doubleContext = DecimalContext(15, Rounding.HALF_EVEN)
 
     /**
      * The value of [text], or `null` when it is incomplete, malformed or has no value (a
@@ -36,7 +44,7 @@ object Arithmetic {
      * the end, as a calculator's preview does. [degrees] says how `sin`, `cos` and `tan` read
      * their angle.
      */
-    fun evaluate(text: String, degrees: Boolean = false): BigDecimal? {
+    fun evaluate(text: String, degrees: Boolean = false): Decimal? {
         val source = normalize(text)
         if (source.isEmpty()) return null
         val open = source.count { it == '(' } - source.count { it == ')' }
@@ -78,9 +86,9 @@ object Arithmetic {
      * part grouped in threes with [group], and in scientific notation (`1.5E20`) where it would
      * be too long otherwise.
      */
-    fun format(value: BigDecimal, digits: Int = 12, group: String = ","): String {
+    fun format(value: Decimal, digits: Int = 12, group: String = ","): String {
         if (value.signum() == 0) return "0"
-        val rounded = value.round(MathContext(digits, RoundingMode.HALF_UP)).stripTrailingZeros()
+        val rounded = value.round(DecimalContext(digits, Rounding.HALF_UP)).stripTrailingZeros()
         val exponent = rounded.precision() - rounded.scale() - 1
         if (exponent >= digits || exponent < -6) {
             // d.dddE±n, with the mantissa's trailing zeros gone.
@@ -122,7 +130,7 @@ object Arithmetic {
         private var depth = 0
 
         /** [parse] one level deeper; deeper than [MAX_DEPTH] the text has no value. */
-        private inline fun nested(parse: () -> BigDecimal?): BigDecimal? {
+        private inline fun nested(parse: () -> Decimal?): Decimal? {
             if (depth >= MAX_DEPTH) throw ArithmeticException("nested too deep")
             depth++
             try {
@@ -140,7 +148,7 @@ object Arithmetic {
 
         private fun peek(): Char? = if (i < s.length) s[i] else null
 
-        fun expression(): BigDecimal? {
+        fun expression(): Decimal? {
             var value = term() ?: return null
             while (peek() == '+' || peek() == '-') {
                 val op = s[i++]
@@ -152,7 +160,7 @@ object Arithmetic {
             return value
         }
 
-        private fun term(): BigDecimal? {
+        private fun term(): Decimal? {
             var factors = 0
             var value = signed() ?: return null
             val lonePercent = lastPercent
@@ -187,7 +195,7 @@ object Arithmetic {
 
         private fun startsFunction() = functions.any { s.startsWith(it, i) }
 
-        private fun signed(): BigDecimal? {
+        private fun signed(): Decimal? {
             if (peek() == '-') {
                 i++
                 return nested { signed() }?.negate()
@@ -197,7 +205,7 @@ object Arithmetic {
 
         private var lastPercent = false
 
-        private fun power(): BigDecimal? {
+        private fun power(): Decimal? {
             val base = postfix() ?: return null
             if (peek() == '^') {
                 i++
@@ -209,7 +217,7 @@ object Arithmetic {
             return base
         }
 
-        private fun postfix(): BigDecimal? {
+        private fun postfix(): Decimal? {
             var value = primary() ?: return null
             lastPercent = false
             while (true) {
@@ -221,7 +229,7 @@ object Arithmetic {
             }
         }
 
-        private fun primary(): BigDecimal? {
+        private fun primary(): Decimal? {
             val c = peek() ?: return null
             when {
                 c == '(' -> {
@@ -231,8 +239,8 @@ object Arithmetic {
                     i++
                     return value
                 }
-                c == 'π' -> { i++; return BigDecimal("3.141592653589793238462643383279503") }
-                c == 'e' -> { i++; return BigDecimal("2.718281828459045235360287471352662") }
+                c == 'π' -> { i++; return Decimal("3.141592653589793238462643383279503") }
+                c == 'e' -> { i++; return Decimal("2.718281828459045235360287471352662") }
                 c.isDigit() || c == '.' -> {
                     val start = i
                     while (i < s.length && (s[i].isDigit() || s[i] == '.')) i++
@@ -246,7 +254,7 @@ object Arithmetic {
                     }
                     val digits = s.substring(start, i)
                     if (digits.startsWith(".") && digits.length == 1 || digits.count { it == '.' } > 1) return null
-                    return BigDecimal(digits)
+                    return Decimal(digits)
                 }
             }
             val name = functions.firstOrNull { s.startsWith(it, i) } ?: return null
@@ -256,9 +264,9 @@ object Arithmetic {
             return apply(name, argument ?: return null)
         }
 
-        private fun apply(name: String, x: BigDecimal): BigDecimal {
+        private fun apply(name: String, x: Decimal): Decimal {
             val d = x.toDouble()
-            val radians = if (degrees) Math.toRadians(d) else d
+            val radians = if (degrees) d * DEGREES_TO_RADIANS else d
             val result = when (name) {
                 "√" -> {
                     if (x.signum() < 0) throw ArithmeticException("root of a negative number")
@@ -292,29 +300,30 @@ object Arithmetic {
                 else -> throw ArithmeticException(name)
             }
             if (!result.isFinite()) throw ArithmeticException(name)
-            return BigDecimal(result).round(doubleContext)
+            return Decimal(result).round(doubleContext)
         }
 
         // An inverse's angle in the unit the calculator reads angles in.
-        private fun angle(radians: Double): Double = if (degrees) Math.toDegrees(radians) else radians
+        private fun angle(radians: Double): Double = if (degrees) radians * RADIANS_TO_DEGREES else radians
 
         // n choose k (or arranged, [ordered]): whole numbers only, 0 ≤ k ≤ n ≤ 10000; exact.
-        private fun choose(n: BigDecimal, k: BigDecimal, ordered: Boolean): BigDecimal {
+        private fun choose(n: Decimal, k: Decimal, ordered: Boolean): Decimal {
             val nn = n.stripTrailingZeros()
             val kk = k.stripTrailingZeros()
-            if (nn.scale() > 0 || kk.scale() > 0 || nn.signum() < 0 || kk.signum() < 0 || nn > BigDecimal(10000)) throw ArithmeticException("choose")
+            if (nn.scale() > 0 || kk.scale() > 0 || nn.signum() < 0 || kk.signum() < 0 || nn > Decimal(10000)) throw ArithmeticException("choose")
             // Compared as they are: a k past what an Int holds would wrap around to a small one.
-            if (kk > nn) return BigDecimal.ZERO
+            if (kk > nn) return ZERO
             val nInt = nn.toInt()
             val kInt = kk.toInt()
-            var result = BigInteger.ONE
+            var result = ONE
             if (ordered) {
-                for (j in 0 until kInt) result = result.multiply(BigInteger.valueOf((nInt - j).toLong()))
+                for (j in 0 until kInt) result = result.multiply(Decimal(nInt - j))
             } else {
                 val r = minOf(kInt, nInt - kInt)
-                for (j in 1..r) result = result.multiply(BigInteger.valueOf((nInt - r + j).toLong())).divide(BigInteger.valueOf(j.toLong()))
+                // Every step is a whole number, a count of choices itself: the division leaves nothing.
+                for (j in 1..r) result = result.multiply(Decimal(nInt - r + j)).divide(Decimal(j), Rounding.UNNECESSARY)
             }
-            return BigDecimal(result)
+            return result
         }
 
         // sin(180°) is 1.2E-16 in Double; a value that small at a multiple of π/2 is zero.
@@ -323,48 +332,48 @@ object Arithmetic {
             return if (abs(quarter - kotlin.math.round(quarter)) < 1e-12 && abs(value) < 1e-12) 0.0 else value
         }
 
-        private fun sqrt(x: BigDecimal): BigDecimal {
-            if (x.signum() == 0) return BigDecimal.ZERO
+        private fun sqrt(x: Decimal): Decimal {
+            if (x.signum() == 0) return ZERO
             // Newton's method from Double's estimate: exact squares stay exact (√0.01 = 0.1).
-            var guess = BigDecimal(kotlin.math.sqrt(x.toDouble()))
-            repeat(6) { guess = guess.add(x.divide(guess, context)).divide(BigDecimal(2), context) }
-            return guess.round(MathContext(32, RoundingMode.HALF_EVEN)).stripTrailingZeros()
+            var guess = Decimal(kotlin.math.sqrt(x.toDouble()))
+            repeat(6) { guess = guess.add(x.divide(guess, context)).divide(Decimal(2), context) }
+            return guess.round(DecimalContext(32, Rounding.HALF_EVEN)).stripTrailingZeros()
         }
 
-        private fun cbrt(x: BigDecimal): BigDecimal {
-            if (x.signum() == 0) return BigDecimal.ZERO
+        private fun cbrt(x: Decimal): Decimal {
+            if (x.signum() == 0) return ZERO
             val a = x.abs()
             val estimate = kotlin.math.cbrt(a.toDouble())
             if (!estimate.isFinite() || estimate == 0.0) throw ArithmeticException("∛")
             // Newton's method from Double's estimate, as for √: exact cubes stay exact
             // (∛0.001 = 0.1), which Double's own cube root alone would not promise.
-            var guess = BigDecimal(estimate)
-            val three = BigDecimal(3)
+            var guess = Decimal(estimate)
+            val three = Decimal(3)
             repeat(6) {
-                guess = guess.multiply(BigDecimal(2)).add(a.divide(guess.multiply(guess, context), context)).divide(three, context)
+                guess = guess.multiply(Decimal(2)).add(a.divide(guess.multiply(guess, context), context)).divide(three, context)
             }
-            val root = guess.round(MathContext(32, RoundingMode.HALF_EVEN)).stripTrailingZeros()
+            val root = guess.round(DecimalContext(32, Rounding.HALF_EVEN)).stripTrailingZeros()
             return if (x.signum() < 0) root.negate() else root
         }
 
-        private fun pow(base: BigDecimal, exponent: BigDecimal): BigDecimal {
+        private fun pow(base: Decimal, exponent: Decimal): Decimal {
             val whole = exponent.stripTrailingZeros()
-            if (whole.scale() <= 0 && whole.abs() <= BigDecimal(9999)) {
+            if (whole.scale() <= 0 && whole.abs() <= Decimal(9999)) {
                 val n = whole.toInt()
                 if (n < 0 && base.signum() == 0) throw ArithmeticException("division by zero")
-                return if (n >= 0) base.pow(n, context) else BigDecimal.ONE.divide(base.pow(-n, context), context)
+                return if (n >= 0) base.pow(n, context) else ONE.divide(base.pow(-n, context), context)
             }
-            val result = Math.pow(base.toDouble(), exponent.toDouble())
+            val result = base.toDouble().pow(exponent.toDouble())
             if (!result.isFinite()) throw ArithmeticException("pow")
-            return BigDecimal(result).round(doubleContext)
+            return Decimal(result).round(doubleContext)
         }
 
-        private fun factorial(x: BigDecimal): BigDecimal {
+        private fun factorial(x: Decimal): Decimal {
             val n = x.stripTrailingZeros()
-            if (n.signum() < 0 || n.scale() > 0 || n > BigDecimal(1000)) throw ArithmeticException("factorial")
-            var result = BigInteger.ONE
-            for (k in 2..n.toInt()) result = result.multiply(BigInteger.valueOf(k.toLong()))
-            return BigDecimal(result)
+            if (n.signum() < 0 || n.scale() > 0 || n > Decimal(1000)) throw ArithmeticException("factorial")
+            var result = ONE
+            for (k in 2..n.toInt()) result = result.multiply(Decimal(k))
+            return result
         }
     }
 }
