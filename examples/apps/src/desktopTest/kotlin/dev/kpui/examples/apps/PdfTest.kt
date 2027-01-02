@@ -54,10 +54,11 @@ class PdfTest {
         settings: SettingsStore = SettingsStore.inMemory(),
         picker: PdfPicker? = null,
         openAddress: ((String) -> Unit)? = null,
+        scale: Float = 1f,
     ): Opened {
         val model = PdfModel(source, settings, picker, openAddress)
         val view = PdfView(model, pdfThemes(ThemeMode.Light))
-        val window = HeadlessWindow(390, 800, clock = VirtualClock()) { view }
+        val window = HeadlessWindow(390, 800, scale, clock = VirtualClock()) { view }
         host = window
         model.start()
         window.settle()
@@ -212,7 +213,8 @@ class PdfTest {
 
     @Test
     fun allPagesShowSmallAndATapGoesThere() {
-        val (window, model) = open().let { it.window to it.model }
+        // As sharp as a phone: with one point each to a pixel, no stroke of Windows' small "1" fills one.
+        val (window, model) = open(scale = 3f).let { it.window to it.model }
         window.click("all-pages")
         window.slide()
         assertEquals(PdfScreen.Pages, model.nav.top)

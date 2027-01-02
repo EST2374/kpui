@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import org.junit.Assume.assumeTrue
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,6 +27,8 @@ class PowerProfileWatchTest {
      * It writes down what it was asked, and the monitor's process.
      */
     private fun gdbus(known: String, profile: String, changes: List<String>) {
+        // Windows has no such shell, and the editor asks no other system than Linux (PowerProfileWatch.available).
+        assumeTrue(File("/bin/sh").canExecute())
         val script = listOf(
             "#!/bin/sh",
             "# gdbus call|monitor --system --dest NAME --object-path PATH ...",

@@ -205,11 +205,16 @@ class SshProjectTest {
     @Test
     fun allThatIsStartedSharesOneConnection() = served { server, folder ->
         File(folder, "a.txt").writeText("a")
-        val socket = File(server.folder, "shared-%C")
-        server.open(folder.path, shared = socket.path).use { project ->
-            assertEquals("a", project.fs.read("${project.root}/a.txt"))
-            val sockets = server.folder.listFiles().orEmpty().filter { it.name.startsWith("shared-") }
-            assertEquals(1, sockets.size, sockets.toString())
+        // Not in the folder for temporary files: on macOS its path alone is almost as long as a socket's may be.
+        val sockets = Files.createTempDirectory(File("/tmp").toPath(), "kpui").toFile()
+        try {
+            server.open(folder.path, shared = File(sockets, "%C").path).use { project ->
+                assertEquals("a", project.fs.read("${project.root}/a.txt"))
+                val made = sockets.listFiles().orEmpty().toList()
+                assertEquals(1, made.size, made.toString())
+            }
+        } finally {
+            sockets.deleteRecursively()
         }
     }
 

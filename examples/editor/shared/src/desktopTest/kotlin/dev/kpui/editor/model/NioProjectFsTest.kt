@@ -294,13 +294,9 @@ class NioProjectFsTest {
     fun startsNoProgramThatARepositoryNames() = runBlocking {
         val root = Files.createTempDirectory("kpui-editor-git").toRealPath()
         try {
-            val settings = root.resolve("settings").toString()
+            val settings = root.resolve("settings").invariantSeparatorsPathString
             val git = NioProjectFs.gitWith(mapOf("GIT_CONFIG_GLOBAL" to settings, "GIT_CONFIG_SYSTEM" to "/dev/null"))
-            checkProgramsOfSettings(git, NioProjectFs, root.toString(), settings) { command ->
-                val process = ProcessBuilder("sh", "-c", command).directory(root.toFile()).redirectErrorStream(true).start()
-                val said = process.inputStream.bufferedReader().readText()
-                assertEquals(0, process.waitFor(), "$command: $said")
-            }
+            checkProgramsOfSettings(git, NioProjectFs, root.invariantSeparatorsPathString, settings) { command -> sh(root.toFile(), command) }
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -328,9 +324,14 @@ class NioProjectFsTest {
         val seen = java.util.concurrent.LinkedBlockingQueue<String>()
         val watch = NioProjectFs.watch(root.toString()) { seen.add(it) }!!
         NioProjectFs.write(file.toString(), "new")
-        root.resolve("Last.kt").writeText("")
         val names = ArrayList<String>()
-        while (names.lastOrNull() != "Last.kt") names += (seen.poll(10, java.util.concurrent.TimeUnit.SECONDS) ?: break).let { File(it).name }
+        fun hearOf(name: String) {
+            while (names.lastOrNull() != name) names += (seen.poll(10, java.util.concurrent.TimeUnit.SECONDS) ?: break).let { File(it).name }
+        }
+        hearOf("Main.kt")
+        // Made only now: where the service polls (macOS), it tells the files of one look in the folder's order.
+        root.resolve("Last.kt").writeText("")
+        hearOf("Last.kt")
         assertEquals(listOf("Main.kt", "Last.kt"), names.distinct())
         watch.close()
         root.toFile().deleteRecursively()

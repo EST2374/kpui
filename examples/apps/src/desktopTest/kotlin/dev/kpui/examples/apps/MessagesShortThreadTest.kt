@@ -49,7 +49,7 @@ class MessagesShortThreadTest {
         val bar = window.line("To reply")
         assertTrue(message.top > 600f, "at the bottom, not under the header: ${message.top}")
         // Only its time and the bar's padding between the message and the bar.
-        assertTrue(bar.top - message.bottom < 80f, "right above the bar: ${message.bottom} / ${bar.top}")
+        assertTrue(bar.top - message.bottom < BESIDE_THE_BAR, "right above the bar: ${message.bottom} / ${bar.top}")
         assertTrue(window.line("Friday").top > message.top - 80f, "its day's header goes along with it")
     }
 
@@ -65,6 +65,11 @@ class MessagesShortThreadTest {
         assertFalse(window.window.shows("The train is 20 minutes late"), "the first is far above")
         val last = window.line("Message number 60")
         val bar = window.line("To reply")
-        assertTrue(bar.top - last.bottom < 80f)
+        assertTrue(bar.top - last.bottom < BESIDE_THE_BAR)
+    }
+
+    private companion object {
+        /** How far a message may be from the text in the bar: two lines of padding and one of text, whose height is the system's font's. */
+        const val BESIDE_THE_BAR = 100f
     }
 }
