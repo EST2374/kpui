@@ -12,7 +12,7 @@
         "ivory": "#ece2cc", "ink": "#241b12", "glass": "#b8c3a0", "faded": "#33392a"
       }
     },
-    "sizes": { "key": 14, "gap": 8, "edge": 12 },
+    "sizes": { "keyCorners": 14, "gap": 8, "edge": 12 },
     "corners": "round"
   },
   "styles": {
@@ -22,12 +22,12 @@
     "result":   { "text": "faded", "size": 24, "font": "mono" },
     "note":     { "text": "text" },
     "tool":     { "text": "text" },
-    "digit":    { "fill": "ivory", "image": "ivory.png", "fit": "stretch", "text": "ink", "radius": "key", "font": "serif", "size": 30 },
-    "operator": { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "key" },
-    "clear":    { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "#ffc0ac", "radius": "key" },
-    "equals":   { "fill": "accent", "image": "brass.png", "fit": "stretch", "text": "onAccent", "radius": "key" },
-    "function": { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "key" },
-    "swap":     { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "key" }
+    "digit":    { "fill": "ivory", "image": "ivory.png", "fit": "stretch", "text": "ink", "radius": "keyCorners", "font": "serif", "size": 30 },
+    "operator": { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "keyCorners" },
+    "clear":    { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "#ffc0ac", "radius": "keyCorners" },
+    "equals":   { "fill": "accent", "image": "brass.png", "fit": "stretch", "text": "onAccent", "radius": "keyCorners" },
+    "function": { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "keyCorners" },
+    "swap":     { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "keyCorners" }
   },
   "screens": {
     "basic": [{ "root": { "column": [

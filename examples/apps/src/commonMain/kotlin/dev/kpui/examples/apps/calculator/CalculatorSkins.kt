@@ -375,15 +375,15 @@ private const val PAPER = """{
       "light": { "window": "#fbf7ee", "surface": "#f1eadb", "text": "#2a2420", "textMuted": "#6b6054", "accent": "#9a3b26", "onAccent": "#fff8ec", "danger": "#a3222b" },
       "dark": { "window": "#1b1815", "surface": "#2a2521", "text": "#efe6d8", "textMuted": "#b3a797", "accent": "#e79a7e", "onAccent": "#2a120a", "danger": "#ff8f85" }
     },
-    "sizes": { "key": 12 },
+    "sizes": { "keyCorners": 12 },
     "corners": "square", "font": "serif"
   },
   "styles": {
-    "digit":    { "fill": "window", "size": 34, "radius": "key" },
-    "operator": { "radius": "key" },
-    "clear":    { "radius": "key" },
-    "equals":   { "size": 34, "radius": "key" },
-    "function": { "radius": "key" }
+    "digit":    { "fill": "window", "size": 34, "radius": "keyCorners" },
+    "operator": { "radius": "keyCorners" },
+    "clear":    { "radius": "keyCorners" },
+    "equals":   { "size": 34, "radius": "keyCorners" },
+    "function": { "radius": "keyCorners" }
   }
 }"""
 
@@ -398,19 +398,19 @@ private const val POCKET = """{
         "glass": "#b9c2a8", "ink": "#1d2118", "brown": "#6b4a35", "red": "#8c2f26"
       }
     },
-    "sizes": { "key": 28, "gap": 8, "edge": 14 },
+    "sizes": { "keyCorners": 28, "gap": 8, "edge": 14 },
     "corners": "round"
   },
   "styles": {
     "glass":    { "fill": "glass", "radius": 10 },
     "display":  { "text": "ink", "size": 44, "weight": "normal", "font": "mono" },
     "result":   { "text": "#3f4638", "size": 24, "font": "mono" },
-    "digit":    { "radius": "key" },
-    "operator": { "fill": "brown", "text": "text", "radius": "key" },
-    "clear":    { "fill": "red", "text": "text", "radius": "key" },
-    "equals":   { "radius": "key" },
-    "function": { "fill": "window", "border": "surface", "radius": "key" },
-    "swap":     { "fill": "brown", "text": "text", "radius": "key" }
+    "digit":    { "radius": "keyCorners" },
+    "operator": { "fill": "brown", "text": "text", "radius": "keyCorners" },
+    "clear":    { "fill": "red", "text": "text", "radius": "keyCorners" },
+    "equals":   { "radius": "keyCorners" },
+    "function": { "fill": "window", "border": "surface", "radius": "keyCorners" },
+    "swap":     { "fill": "brown", "text": "text", "radius": "keyCorners" }
   },
   "screens": {
     "basic": [{ "root": { "column": [
@@ -522,7 +522,7 @@ private const val TILL_ROLL = """{
         "paper": "#fffaf0", "faded": "#6b5d50", "dark": "#3a1a0e"
       }
     },
-    "sizes": { "gap": 8, "edge": 12, "key": 40 },
+    "sizes": { "gap": 8, "edge": 12, "keyCorners": 40 },
     "corners": "round"
   },
   "styles": {
@@ -531,11 +531,11 @@ private const val TILL_ROLL = """{
     "display":  { "size": 38, "weight": "normal", "font": "mono" },
     "result":   { "text": "faded", "size": 22, "font": "mono" },
     "tool":     { "text": "text" },
-    "digit":    { "size": 28, "radius": "key" },
-    "operator": { "fill": "dark", "text": "surface", "radius": "key" },
-    "clear":    { "fill": "dark", "text": "#ffb59f", "radius": "key" },
-    "equals":   { "fill": "text", "text": "paper", "size": 34, "radius": "key" },
-    "function": { "radius": "key" }
+    "digit":    { "size": 28, "radius": "keyCorners" },
+    "operator": { "fill": "dark", "text": "surface", "radius": "keyCorners" },
+    "clear":    { "fill": "dark", "text": "#ffb59f", "radius": "keyCorners" },
+    "equals":   { "fill": "text", "text": "paper", "size": 34, "radius": "keyCorners" },
+    "function": { "radius": "keyCorners" }
   },
   "screens": {
     "basic": [{ "root": { "column": [
@@ -580,15 +580,15 @@ private const val NUMPAD = """{
       "light": { "window": "#eef0f8", "surface": "#ffffff", "text": "#14162b", "textMuted": "#5a5f7d", "accent": "#4338ca", "onAccent": "#ffffff", "danger": "#c0262d" },
       "dark": { "window": "#0e1020", "surface": "#1c2036", "text": "#e9ebfa", "textMuted": "#a0a6c8", "accent": "#a5b4fc", "onAccent": "#14162b", "danger": "#ff8a8a" }
     },
-    "sizes": { "key": 14 },
+    "sizes": { "keyCorners": 14 },
     "corners": "round"
   },
   "styles": {
-    "digit":    { "radius": "key" },
-    "operator": { "fill": "accent", "text": "onAccent", "radius": "key" },
-    "clear":    { "radius": "key" },
-    "equals":   { "fill": "text", "text": "window", "radius": "key" },
-    "function": { "radius": "key" }
+    "digit":    { "radius": "keyCorners" },
+    "operator": { "fill": "accent", "text": "onAccent", "radius": "keyCorners" },
+    "clear":    { "radius": "keyCorners" },
+    "equals":   { "fill": "text", "text": "window", "radius": "keyCorners" },
+    "function": { "radius": "keyCorners" }
   },
   "screens": {
     "basic": [{ "root": { "column": [

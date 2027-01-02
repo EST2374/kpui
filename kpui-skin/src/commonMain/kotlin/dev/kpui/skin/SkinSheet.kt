@@ -9,16 +9,19 @@ private const val PLUS = "M12 5v14M5 12h14"
 private const val BIN = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
 
 /**
- * The page on which a skin is chosen, while the host of [themes] says that it is open: a small
+ * The page on which a skin is chosen and adjusted, while the host of [themes] says that it is open: a small
  * picture of the first of [screens] in each of them. It stays open, so that one can try them all
  * with the app behind it. A skin from a file is added here too: how all of the [screens] look in
- * it, or what is wrong with it, takes the place of the pictures until the user has answered.
+ * it, or what is wrong with it, takes the place of the pictures until the user has answered. What is
+ * worn can be adjusted ([SkinHost.adjust]): the colours and sizes that its designer gave names.
  */
 fun ParentElement.skinSheet(themes: SkinThemes, vararg screens: SkinScreen, title: String = "Look"): Popover {
     val host = themes.host
     return sheet(host.isOpen, onClose = host::close, style = { id("skins") }) {
         val offer = host.offer
+        val adjustment = host.adjustment
         when {
+            adjustment != null -> adjustedSkin(adjustment, host, screens.first(), themes)
             offer == null -> skinList(host, themes, screens.first(), title)
             offer.check.isClean -> offeredSkin(offer, host, themes, screens)
             else -> faultySkin(offer, host)
@@ -73,6 +76,7 @@ private fun Div.skinList(host: SkinHost, themes: SkinThemes, screen: SkinScreen,
             }
         }
     }
+    if (!chosen.isDefault) button("Adjust ${chosen.name}") { id("adjust-skin"); minH(TOUCH.px); flexNone(); onClick { host.adjust() } }
     host.removed?.let { gone ->
         snackbar("${gone.name} removed", action = "Undo", onAction = host::undoRemove, floating = false, style = { id("skin-removed"); flexNone() })
     }
@@ -141,9 +145,9 @@ private fun Div.faultySkin(offer: SkinOffer, host: SkinHost) {
     }
 }
 
-private fun Div.answers(buttons: Div.() -> Unit) = div { row(); wrap(); justifyEnd(); gap(8.px); pt(4.px); flexNone(); buttons() }
+internal fun Div.answers(buttons: Div.() -> Unit) = div { row(); wrap(); justifyEnd(); gap(8.px); pt(4.px); flexNone(); buttons() }
 
-private fun Div.heading(words: String) = text(words) { size(20.px); weight(FontWeight.Medium); flexNone() }
+internal fun Div.heading(words: String) = text(words) { size(20.px); weight(FontWeight.Medium); flexNone() }
 
 private fun ResolvedSkin.title(): String = if (author.isBlank()) name else "$name, by $author"
 

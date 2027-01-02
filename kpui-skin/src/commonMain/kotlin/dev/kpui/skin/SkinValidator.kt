@@ -70,6 +70,16 @@ class SkinValidator(private val contract: SkinContract) {
         return SkinCheck(settle(skin, issues), issues)
     }
 
+    /** Whether every text of [skin] can be read: the part of the check that its colours decide. */
+    internal fun isReadable(skin: ResolvedSkin): Boolean = readable(skin).isEmpty()
+
+    /** Whether everything in [skin] has its room, and every number is one that a manifest may have: what its sizes decide. */
+    internal fun isUsable(skin: ResolvedSkin): Boolean {
+        val issues = ArrayList<SkinIssue>()
+        SkinReader(contract, contract.defaultSkin.manifest, issues, pictures = null).read(skin.manifest.write())
+        return issues.none { it.isError } && usable(skin).isEmpty()
+    }
+
     private fun settle(skin: ResolvedSkin, issues: MutableList<SkinIssue>): ResolvedSkin {
         var left = skin
         // Each round takes at least one part away: the styles, or a screen.

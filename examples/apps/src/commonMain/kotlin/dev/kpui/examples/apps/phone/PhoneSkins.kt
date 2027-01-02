@@ -381,15 +381,15 @@ private const val PAPER = """{
       "light": { "window": "#fbf7ee", "surface": "#f1eadb", "text": "#2a2420", "textMuted": "#6b6054", "accent": "#9a3b26", "onAccent": "#fff8ec", "danger": "#a3222b" },
       "dark": { "window": "#1b1815", "surface": "#2a2521", "text": "#efe6d8", "textMuted": "#b3a797", "accent": "#e79a7e", "onAccent": "#2a120a", "danger": "#ff8f85" }
     },
-    "sizes": { "key": 12 },
+    "sizes": { "keyCorners": 12 },
     "corners": "square", "font": "serif"
   },
   "styles": {
-    "key":     { "size": 28, "radius": "key" },
-    "sign":    { "size": 26, "radius": "key" },
-    "sim":     { "radius": "key" },
-    "callKey": { "fill": "accent", "text": "onAccent", "radius": "key" },
-    "toggle":  { "radius": "key", "corners": "square" },
+    "key":     { "size": 28, "radius": "keyCorners" },
+    "sign":    { "size": 26, "radius": "keyCorners" },
+    "sim":     { "radius": "keyCorners" },
+    "callKey": { "fill": "accent", "text": "onAccent", "radius": "keyCorners" },
+    "toggle":  { "radius": "keyCorners", "corners": "square" },
     "answer":  { "radius": 16, "corners": "square" },
     "end":     { "radius": 16, "corners": "square" }
   }
@@ -406,29 +406,29 @@ private const val HANDSET = """{
         "glass": "#b4c29f", "ink": "#1b2117", "green": "#237a49", "onGreen": "#ffffff"
       }
     },
-    "sizes": { "gap": 10, "edge": 16, "key": 28 },
+    "sizes": { "gap": 10, "edge": 16, "keyCorners": 28 },
     "corners": "round"
   },
   "styles": {
     "glass":      { "fill": "glass", "radius": 12 },
     "suggestion": { "text": "ink", "font": "mono" },
     "number":     { "text": "ink", "size": 28, "font": "mono", "align": "end" },
-    "key":        { "radius": "key" },
-    "sign":       { "radius": "key" },
-    "sim":        { "radius": "key" },
-    "callKey":    { "radius": "key" },
-    "tool":       { "fill": "surface", "text": "text", "radius": "key" },
+    "key":        { "radius": "keyCorners" },
+    "sign":       { "radius": "keyCorners" },
+    "sim":        { "radius": "keyCorners" },
+    "callKey":    { "radius": "keyCorners" },
+    "tool":       { "fill": "surface", "text": "text", "radius": "keyCorners" },
     "name":       { "text": "ink", "size": 28, "font": "mono", "align": "start" },
     "about":      { "text": "ink", "font": "mono", "align": "start" },
     "hint":       { "text": "ink", "font": "mono", "align": "start" },
     "party":      { "text": "ink", "font": "mono" },
     "typed":      { "text": "ink", "font": "mono", "align": "end" },
-    "toggle":     { "face": "none", "radius": "key", "fillOn": "accent", "textOn": "onAccent" },
+    "toggle":     { "face": "none", "radius": "keyCorners", "fillOn": "accent", "textOn": "onAccent" },
     "caption":    { "text": "text" },
-    "answer":     { "face": "none", "word": "none", "radius": "key" },
-    "end":        { "face": "none", "radius": "key" },
-    "tone":       { "fill": "surface", "size": 24, "radius": "key" },
-    "quiet":      { "fill": "surface", "radius": "key" }
+    "answer":     { "face": "none", "word": "none", "radius": "keyCorners" },
+    "end":        { "face": "none", "radius": "keyCorners" },
+    "tone":       { "fill": "surface", "size": 24, "radius": "keyCorners" },
+    "quiet":      { "fill": "surface", "radius": "keyCorners" }
   },
   "screens": {
     "pad": [{ "root": { "column": [

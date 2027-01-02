@@ -73,6 +73,21 @@ class SkinHost(
     // without a folder of their own.
     private var files: List<String> by saved("skin-files", emptyList(), settings, SkinJson::pack, SkinJson::unpack)
 
+    // What the user changed about some of them, by their ids.
+    private var changes: Map<String, SkinChanges> by saved("skin-changes", emptyMap(), settings, SkinChanges::pack, SkinChanges::unpack)
+
+    private class Changed(val of: ResolvedSkin, val changes: SkinChanges, val skin: ResolvedSkin)
+
+    // The last that came of it for each: a skin has to stay the same object as long as nothing changes.
+    private val changed = HashMap<String, Changed>()
+
+    /** This skin as its user has it. */
+    private fun ResolvedSkin.asChanged(): ResolvedSkin {
+        val new = changes[id] ?: return this
+        changed[id]?.let { if (it.of === this && it.changes == new) return it.skin }
+        return validator.fitting(this, new).also { changed[id] = Changed(this, new, it) }
+    }
+
     // Checking is work, a layout for every screen: of those the user has, only the one that is worn
     // is checked when the app starts, and the others when the page with them opens.
     private inner class Added(val text: String) {
@@ -136,8 +151,9 @@ class SkinHost(
 
     private fun ResolvedSkin.pixels(): Long = pictures.values.sumOf { it.image.width.toLong() * it.image.height }
 
-    /** Lets go of the pictures that only the page with the skins showed, and of the files of skins that are gone. */
+    /** Lets go of the pictures that only the page with the skins showed, and of the files of skins that are gone and what was changed about them. */
     private fun tidy() {
+        (changes.keys - included.map { it.id }.toSet() - added().mapNotNull { it.id }.toSet()).let { if (it.isNotEmpty()) changes = changes - it }
         val store = store ?: return
         loading?.cancel()
         val there = added()
@@ -171,10 +187,10 @@ class SkinHost(
     }
 
     /** The skins that the user added, in that order. */
-    val own: List<ResolvedSkin> get() = added().map { it.skin }.filter { !it.isDefault }
+    val own: List<ResolvedSkin> get() = added().map { it.skin }.filter { !it.isDefault }.map { it.asChanged() }
 
     /** All that can be chosen: the app's own look, those that come with it, and the user's [own]. */
-    val skins: List<ResolvedSkin> get() = included + own
+    val skins: List<ResolvedSkin> get() = included.map { it.asChanged() } + own
 
     // What a designer is working on; it goes before the choice and is not kept.
     private var draft: ResolvedSkin? by state(null)
@@ -184,8 +200,11 @@ class SkinHost(
         draft?.let { return it }
         // The others are not even read by an app whose user never chose one.
         if (chosen == SkinManifest.DEFAULT) return contract.defaultSkin
-        return included.find { it.id == chosen } ?: added().find { it.id == chosen }?.also(::load)?.skin ?: contract.defaultSkin
+        return designed(chosen)?.asChanged() ?: contract.defaultSkin
     }
+
+    /** The skin with this [id] as its designer made it. */
+    private fun designed(id: String): ResolvedSkin? = included.find { it.id == id } ?: added().find { it.id == id }?.also(::load)?.skin
 
     /** Wears one of the [skins] from now on. */
     fun choose(skin: ResolvedSkin) {
@@ -193,6 +212,32 @@ class SkinHost(
         lastRemoved = null
         chosen = skin.id
     }
+
+    // ---- a skin as its user wants it --------------------------------------------------------
+
+    /** The user's work on the skin that is worn, in the place of the skins while the page is open. */
+    var adjustment: SkinAdjustment? by state(null)
+        private set
+
+    /** Lets the user change the skin that is worn. The app's own look is none of those that can be: the app itself has its settings. */
+    fun adjust() {
+        val skin = designed(chosen)?.takeIf { !it.isDefault } ?: return
+        problem = null
+        lastRemoved = null
+        offer = null
+        adjustment = SkinAdjustment(skin, validator, changes[skin.id] ?: SkinChanges.None) { new ->
+            if (new != (changes[skin.id] ?: SkinChanges.None)) changes = if (new.isEmpty) changes - skin.id else changes + (skin.id to new)
+        }
+    }
+
+    /** Goes back to the skins. What was changed is kept already, as far as it can be read and used. */
+    fun endAdjustment() {
+        adjustment?.release()
+        adjustment = null
+    }
+
+    /** Whether the user changed something about this [skin]. */
+    fun isChanged(skin: ResolvedSkin): Boolean = skin.id in changes
 
     // ---- a skin from a file ---------------------------------------------------------------
 
@@ -224,15 +269,16 @@ class SkinHost(
     /** Closes it; a file that was not added is forgotten. */
     fun close() {
         isOpen = false
+        endAdjustment()
         offer = null
         problem = null
         lastRemoved = null
         tidy()
     }
 
-    /** One step back, for the Escape key: from a file to the skins, and from them to the app. */
+    /** One step back, for the Escape key: from a file or an adjustment to the skins, and from them to the app. */
     fun back() {
-        if (offer != null) decline() else close()
+        if (offer != null) decline() else if (adjustment != null) endAdjustment() else close()
     }
 
     /** Asks the user for the file of a skin and opens it. */
@@ -252,6 +298,7 @@ class SkinHost(
 
     private suspend fun look(file: PickedFile) {
         open()
+        endAdjustment()
         offer = null
         problem = null
         lastRemoved = null
@@ -463,6 +510,9 @@ class SkinThemes(
     }
 
     private fun themeOf(skin: ResolvedSkin): Theme = if (skin.isDefault) app.current else skinned.current
+
+    /** The theme of the app whose mode [skin] follows. */
+    internal fun modeOf(skin: ResolvedSkin): Theme = themeOf(skin)
 
     private val pictured = HashMap<ResolvedSkin, WornSkin>()
     private var picturedIn: Pair<Theme, Theme>? = null

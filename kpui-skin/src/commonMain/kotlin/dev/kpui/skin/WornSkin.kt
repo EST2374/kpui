@@ -65,6 +65,9 @@ class ResolvedSkin internal constructor(
     /** The size [size] stands for. A skin's own names come first; those of the app's arrangements are its own. */
     internal fun size(size: SkinSize): Float = size.name?.let { manifest.tokens.sizes[it] ?: own.tokens.sizes[it] } ?: size.fixed
 
+    /** This skin with what its user [changes] about it. */
+    internal fun with(changes: SkinChanges): ResolvedSkin = if (changes.isEmpty) this else ResolvedSkin(contract, manifest.with(changes), meant, pictures)
+
     /** This skin in light or dark mode. The app's own look is [theme], the one the app has without skins. */
     fun wear(theme: Theme): WornSkin = WornSkin(this, theme)
 }
@@ -131,11 +134,7 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
 ) {
     internal constructor(skin: ResolvedSkin, app: Theme) : this(skin, app, null, null, false)
 
-    // Of a skin with one set of colours, the one it has; what a set lacks is taken from the other.
-    private val colors: Map<String, Color> = skin.manifest.tokens.let { tokens ->
-        val (first, second) = if (app.isDark) tokens.dark to tokens.light else tokens.light to tokens.dark
-        if (first.isEmpty()) second else second.filterKeys { key -> ThemeColor.entries.none { it.key == key } } + first
-    }
+    private val colors: Map<String, Color> = skin.manifest.tokens.colors(app.isDark)
 
     val theme: Theme = theme ?: if (skin.isDefault) app else dress(app.isDark)
 

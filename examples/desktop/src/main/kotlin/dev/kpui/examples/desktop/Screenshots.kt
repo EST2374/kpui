@@ -225,7 +225,8 @@ private fun launcherShots(shot: Shot) {
             catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide, commandRunner = runner,
         )
         shot(name, width, height, mode, { LauncherView(model, skins = skins) }) { window ->
-            if (name == "launcher-skins") skins.open()
+            if (name == "launcher-skins" || name.startsWith("launcher-skin-adjust")) skins.open()
+            if (name.startsWith("launcher-skin-adjust")) skins.adjust()
             interact(window, model)
             window.renderPng()
         }
@@ -572,6 +573,8 @@ private fun launcherShots(shot: Shot) {
         launcher("$shot-remove", skin = skin, mode = ThemeMode.Light) { window, model -> model.startEditing(); window.renderPng(); window.window.click("edit.remove-page"); window.advance(600) }
     }
     launcher("launcher-skins", mode = ThemeMode.Light)
+    launcher("launcher-skin-adjust", skin = "Rail", mode = ThemeMode.Light)
+    launcher("launcher-skin-adjust-landscape", 844, height = 390, skin = "Rail", mode = ThemeMode.Light)
     // A folder of 21 apps: its panel is as large as one of sixteen, with a mark for the scrolling.
     val many = SampleCatalog().apps().map { it.id }.filter { it != "sample.mail" }.take(21)
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
@@ -1682,6 +1685,30 @@ private fun appShots(shot: Shot) {
     workbench("calculator-skin-workbench-landscape", ThemeMode.Light, 800, 390)
     workbench("calculator-skin-workbench-scientific", ThemeMode.Light, scientific = true)
     workbench("calculator-skin-workbench-offer", ThemeMode.Light, offered = true)
+    // What a user changes about a skin: the page for it, a colour with its sliders, one that could not be read, and what came of it.
+    fun adjusting(window: HeadlessWindow) {
+        window.click("tools.look")
+        window.click("adjust-skin")
+        window.settle()
+    }
+    fun adjusted(window: HeadlessWindow, color: String, code: String) {
+        window.click("adjust-color-$color")
+        window.settle()
+        window.click("adjust-code")
+        window.window.keyDown("a", Modifiers(control = true))
+        window.window.textInput(code)
+        window.settle()
+    }
+    skinned("calculator-skin-adjust", "Pocket", ThemeMode.Light, interact = ::adjusting)
+    skinned("calculator-skin-adjust-color", "Pocket", ThemeMode.Light) { adjusting(it); adjusted(it, "accent", "#6fd0c0") }
+    skinned("calculator-skin-adjust-unreadable", "Paper", ThemeMode.Dark) { adjusting(it); adjusted(it, "window", "#8a8a90") }
+    skinned("calculator-skin-adjust-small", "Paper", ThemeMode.Light, 360, 640) { adjusting(it); adjusted(it, "window", "#8a8a90") }
+    skinned("calculator-skin-adjusted", "Pocket", ThemeMode.Light) {
+        adjusting(it)
+        for ((color, code) in listOf("window" to "#1d2b3a", "surface" to "#2f4257", "accent" to "#6fd0c0")) { adjusted(it, color, code); it.click("adjust-color-$color") }
+        it.click("adjust-done")
+        it.window.keyDown(Keys.Escape)
+    }
     fun sent(window: HeadlessWindow, file: PickedFile = harbour("calculator", HARBOUR_KEYS)) {
         window.dropFiles("display.primary", files = listOf(file))
         window.settle()

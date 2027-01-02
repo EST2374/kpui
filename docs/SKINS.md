@@ -93,7 +93,7 @@ The app says more about a slot where it has to, and a skin need not know:
       "light": { "window": "#f4f4f2", "accent": "#246f45", "onAccent": "#ffffff", "glass": "#b9c2a8", "ink": "#1d2118" },
       "dark": { "window": "#1e1c1b", "accent": "#f2c230", "onAccent": "#1e1c1b", "glass": "#b9c2a8", "ink": "#1d2118" }
     },
-    "sizes": { "gap": 8, "edge": 14, "key": 28 },
+    "sizes": { "gap": 8, "edge": 14, "keyCorners": 28 },
     "icons": { "tools.backspace": "M8.5 5.5H20v13H8.5L3 12z" },
     "corners": "round",
     "font": "sans"
@@ -102,9 +102,9 @@ The app says more about a slot where it has to, and a skin need not know:
     "glass":    { "fill": "glass", "radius": 10 },
     "display":  { "text": "ink", "size": 44, "font": "mono" },
     "result":   { "text": "ink", "size": 24, "font": "mono" },
-    "digit":    { "radius": "key" },
-    "operator": { "fill": "#6b4a35", "text": "#ffffff", "radius": "key" },
-    "equals":   { "radius": "key", "weight": "bold" }
+    "digit":    { "radius": "keyCorners" },
+    "operator": { "fill": "#6b4a35", "text": "#ffffff", "radius": "keyCorners" },
+    "equals":   { "radius": "keyCorners", "weight": "bold" }
   },
   "screens": {
     "basic": [{ "root": {
@@ -461,6 +461,26 @@ backup. It is unpacked and checked anew when the skin is first drawn, which take
 then, and if the file is gone, the skin is there in its colours. Up to 24 skins fit. A user's own skin can be removed on the same
 page, with "Undo" until the page closes.
 
+## What a user changes
+
+"Adjust" on the page with the skins has a control for everything to which the manifest gives a name under `tokens`:
+its colours, its sizes, the corners and the font. A style with a colour or a number of its own (`"fill": "#6b4a35"`) is
+not among them, so a designer decides with the names what is open to change. The names are what the user
+reads: `keyCorners` is "Key corners", and the theme's own are called "Background", "Surfaces", "Small text" and so on. The
+app's own look is not adjusted there: its colour and corners are in kpui Settings, for all apps.
+
+![Adjusting a calculator skin: its colours and the sliders for one of them, one on which the text could not be read, and the calculator with what came of it](images/skin-adjust.png)
+
+- **They are not in the skin.** The values are kept beside it, by its `id` (`skin-changes` in the settings,
+  `SkinChanges`). When its designer brings out another version the user's are still there; a name that it does
+  not have any more changes nothing. With the skin they are removed as well.
+- **The app is never unusable.** Each step is checked as a skin from a file is, in a fraction of a millisecond for a
+  colour. While a text could not be read or a key would be too small, only the small picture shows it, and the app
+  keeps the last that worked. "Make it readable" finds the nearest that does: the same colour, lighter or darker,
+  or a part of the way back. So two colours that only go together can be changed one after the other.
+- **After an update of the app or the skin** that they do not go with any more, the skin is worn without the colours, or
+  without the sizes, and they can be mended on the same page.
+
 ## An app gets skins
 
 1. Write its contract, an `object` of `SkinContract` with the slots of a screen and the app's own look as
@@ -524,6 +544,9 @@ Each step is a branch of its own and leaves the app working.
   is decoded. *Done when* files made to do harm are refused with a reason on every platform alike, and a skin with
   pictures is worn again after the next start of each app. **Fonts stay out**: a reader of font files is a target for
   attacks, and a skin that brings one would hand it to a stranger's file. The three families are what there is.
+- [x] **SK15 What a user changes.** Colours, sizes, corners and the font of a skin, above. *Done when* they
+  outlast an update of the skin, and nothing that somebody does to a skin that comes with an app makes it unusable
+  (`SkinAdjustTest` tries the worst colours on all of them).
 - [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the
   validator's answers under it.
 

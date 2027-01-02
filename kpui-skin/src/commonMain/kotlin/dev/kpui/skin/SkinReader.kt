@@ -403,12 +403,6 @@ internal class SkinReader(
             return null
         }
 
-        private fun hex(value: Any?): Color? {
-            if (value !is String || value.length != 7 || value[0] != '#') return null
-            if (value.drop(1).any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
-            return rgb(value.drop(1).toInt(16))
-        }
-
         /** Notes what nobody asked for: a slip of the pen, or something a newer app knows. */
         fun finish() {
             for (key in keys()) if (key !in read) issues.add(SkinIssue(part, at(key), "not known here and left out", isError = false))
@@ -438,6 +432,13 @@ internal class SkinReader(
         val STROKES = 0.5f..4f
         val ALPHAS = 0.05f..1f
     }
+}
+
+/** An opaque colour as a manifest writes it, `#1b5e3f`; `null` for anything else. */
+internal fun hex(value: Any?): Color? {
+    if (value !is String || value.length != 7 || value[0] != '#') return null
+    if (value.drop(1).any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) return null
+    return rgb(value.drop(1).toInt(16))
 }
 
 internal fun short(value: Float): String = ((value * 100).toInt() / 100f).let { if (it == it.toInt().toFloat()) it.toInt().toString() else it.toString() }

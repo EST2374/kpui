@@ -40,7 +40,13 @@ data class Tokens(
     /** The corners and the font of everything that says nothing else, the app's menus and dialogs too. */
     val corners: CornerStyle? = null,
     val font: SkinFont? = null,
-)
+) {
+    /** The colours in light or dark mode: of a skin with one set, the one it has; what a set lacks is taken from the other. */
+    internal fun colors(isDark: Boolean): Map<String, Color> {
+        val (first, second) = if (isDark) dark to light else light to dark
+        return if (first.isEmpty()) second else second.filterKeys { key -> ThemeColor.entries.none { it.key == key } } + first
+    }
+}
 
 /** The kinds of font there are on every system; a skin brings none of its own. */
 enum class SkinFont(val key: String, val family: String) { Sans("sans", "sans-serif"), Serif("serif", "serif"), Mono("mono", "monospace") }
@@ -298,7 +304,7 @@ internal val WEIGHTS: Map<String, FontWeight> =
 
 private fun <T> Map<String, T>.keyOf(value: T): String = entries.first { it.value == value }.key
 
-private fun hex(color: Color): String = "#" + (color.argb and 0xFFFFFF).toString(16).padStart(6, '0')
+internal fun hex(color: Color): String = "#" + (color.argb and 0xFFFFFF).toString(16).padStart(6, '0')
 
 private fun SkinPaint.toJson(): String = name ?: hex(fixed)
 
