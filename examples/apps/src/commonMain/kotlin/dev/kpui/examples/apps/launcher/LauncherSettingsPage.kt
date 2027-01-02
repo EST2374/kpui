@@ -462,6 +462,13 @@ internal class LauncherSettingsView(
                 model.requestLockAccess()
             }
         }
+        settingRow("Clock and labels") {
+            for (text in HomeText.entries) {
+                choice("home-text-${text.name.lowercase()}", text.label, settings.homeText == text) {
+                    model.changeSettings { it.copy(homeText = text) }
+                }
+            }
+        }
         settingRow("Status bar symbols") {
             for (signs in StatusBarSigns.entries) {
                 choice("status-bar-signs-${signs.name.lowercase()}", signs.label, settings.statusBarSigns == signs) {

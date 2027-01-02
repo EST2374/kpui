@@ -148,6 +148,16 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   (`ofMainColour`). Tests: `LauncherWallpaperTest` (the clock's contrast on such a picture, in
   pixels), `SystemWallpaperTest` (the tone of pictures as Android counts them, with the code of
   Android 12 and 15; 13, 14 and 16 passed by hand).
+- **Samsung's own live wallpapers say nothing, and the phone a little.** On the Galaxy S24 (2027-01-02)
+  the wallpaper's colours are `null`, so the tone stays `Unknown` and the clock was white on the
+  light pink still. But the phone keeps settings of its own for its launcher: `need_dark_statusbar`
+  was 1, `need_dark_navigationbar` too, and `need_dark_font` 0, perhaps because the picture is dark
+  behind some of the labels. `SamsungWallpaper` takes a 1 as "light here" and a 0 as no word. A clock on a
+  page's first row goes by what is behind the status bar just above it (`LauncherModel.topTone`),
+  the labels below keep white text with the stronger shadow. Where that is not enough, "Clock and
+  labels" in the settings (Auto, White, Dark) is the user's word for all of it (`homeTone`). The
+  lock screen's picture showed that Samsung names seven main colours and not three, which
+  `sharesOf` reads as well.
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -882,9 +892,13 @@ home app is also the one that tells the wallpaper what goes on over it.
   with a picture two screens wide and five pages: the window manager has the offsets
   (`mLastWallpaperX=0.25` on the second page, steps of 0.25), the picture stands a quarter of its
   way further, the open drawer's window has `blurBehindRadius=66` and the picture's lines are
-  gone behind it, and closed it has neither radius nor flag. Not tried: a phone, the
-  dark text on a device (the emulator kept the colours of its old picture), a live wallpaper that
-  answers taps, and what the blur costs in frames and battery.
+  gone behind it, and closed it has neither radius nor flag. Not tried: a live
+  wallpaper that answers taps, and what the blur costs in frames and battery.
+- **On a Galaxy S24** (Android 17, 2027-01-02): Samsung does not let apps blur what is behind them
+  ("Blur supported on device: false"), so the drawer stays as it was. Samsung's `LayeredWallpaperService`
+  has the offsets and does not move by a pixel, but its process took 2.9 instead of 0.8 seconds of
+  processor time in two minutes of turning pages: a wallpaper known to stay put is not told
+  (`SystemWallpaper.staysPut`). The launcher's own frames and battery did not change.
 
 ## How each item is checked
 

@@ -3,16 +3,22 @@ package dev.kpui.examples.android
 import android.app.Activity
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.IBinder
+import android.os.Parcel
+import android.provider.Settings
 import android.view.View
 import android.view.WindowManager
 import dev.kpui.Point
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.WallpaperTone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -115,6 +121,26 @@ class SystemWallpaperTest {
         wallpaper.pagesAt(1.1f, 5)
         wallpaper.pagesAt(1f, 5)
         assertEquals(1, rests, "back where it was")
+    }
+
+    @Test
+    fun aWallpaperThatStaysPutIsNotToldOfThePages() {
+        val samsungs = ComponentName("any.package", "com.samsung.android.wallpaper.live.layered.LayeredWallpaperService")
+        assertTrue(SystemWallpaper.staysPut(samsungs))
+        assertFalse(SystemWallpaper.staysPut(ComponentName("any.package", "any.package.Rain")))
+        assertFalse(SystemWallpaper.staysPut(null), "a picture")
+
+        val wallpaper = SystemWallpaper(manager, activity.window) { content }
+        wallpaper.still = true
+        wallpaper.pagesAt(0f, 5)
+        wallpaper.pagesAt(1f, 5)
+        assertEquals(emptyList(), placed.offsets)
+        assertEquals(emptyList(), placed.steps)
+
+        // Another wallpaper is chosen while the second page shows.
+        wallpaper.still = false
+        assertEquals(listOf(0.25f to 1f), placed.steps)
+        assertEquals(listOf(0.25f to 0.5f), placed.offsets)
     }
 
     @Test
@@ -222,6 +248,40 @@ class SystemWallpaperTest {
         assertEquals(WallpaperTone.Light, toneOf(white))
         val night = WallpaperColors.fromBitmap(picture(0xFF10141C.toInt()))
         assertEquals(WallpaperTone.Dark, toneOf(night))
+    }
+
+    @Test
+    fun aSamsungPhoneSaysItOfAWallpaperThatReportsNoColours() {
+        val resolver = activity.contentResolver
+        assertNull(SamsungWallpaper.behind(resolver, SamsungWallpaper.STATUS_BAR), "another phone")
+        Settings.System.putInt(resolver, SamsungWallpaper.STATUS_BAR, 1)
+        Settings.System.putInt(resolver, SamsungWallpaper.FONT, 0)
+        assertEquals(BarGround.Light, SamsungWallpaper.behind(resolver, SamsungWallpaper.STATUS_BAR))
+        assertFalse(SamsungWallpaper.isLight(resolver, SamsungWallpaper.FONT))
+        // A 0 is no word for a dark picture.
+        Settings.System.putInt(resolver, SamsungWallpaper.STATUS_BAR, 0)
+        assertNull(SamsungWallpaper.behind(resolver, SamsungWallpaper.STATUS_BAR))
+    }
+
+    // A Galaxy S24 (Android 17) names seven main colours where Android's own code names three.
+    @Test
+    @Config(sdk = [35], shadows = [Placed::class])
+    fun samsungsSevenMainColoursAreReadToo() {
+        val counted = List(90) { (if (it < 70) 0xFFF6B4C6.toInt() else 0xFF3C4348.toInt()) + it to 10 }
+        val parcel = Parcel.obtain()
+        parcel.writeInt(7)
+        for ((colour, _) in counted.takeLast(7)) parcel.writeInt(colour)
+        parcel.writeInt(counted.size)
+        for ((colour, count) in counted) {
+            parcel.writeInt(colour)
+            parcel.writeInt(count)
+        }
+        parcel.writeInt(0)
+        parcel.setDataPosition(0)
+        val colours = WallpaperColors.CREATOR.createFromParcel(parcel)
+        parcel.recycle()
+        assertEquals(counted.toSet(), assertNotNull(sharesOf(colours)).toSet())
+        assertEquals(WallpaperTone.Bright, toneOf(colours))
     }
 
     @Test

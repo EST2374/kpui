@@ -142,6 +142,10 @@
         <intent>
             <action android:name="com.novalauncher.THEME" />
         </intent>
+        <!-- Live wallpapers: Android says which one is set only to an app that sees it. -->
+        <intent>
+            <action android:name="android.service.wallpaper.WallpaperService" />
+        </intent>
         <!-- Apps that wake others when a message comes (UnifiedPush), for the chats on a server. -->
         <intent>
             <action android:name="org.unifiedpush.android.distributor.REGISTER" />

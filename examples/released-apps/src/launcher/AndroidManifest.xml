@@ -50,6 +50,10 @@
         <intent>
             <action android:name="com.novalauncher.THEME" />
         </intent>
+        <!-- Live wallpapers: Android says which one is set only to an app that sees it. -->
+        <intent>
+            <action android:name="android.service.wallpaper.WallpaperService" />
+        </intent>
     </queries>
 
     <application

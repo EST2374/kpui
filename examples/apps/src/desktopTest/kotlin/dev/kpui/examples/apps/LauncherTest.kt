@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.launcher.ClockAlign
 import dev.kpui.examples.apps.launcher.ClockSize
 import dev.kpui.examples.apps.launcher.LauncherFolder
 import dev.kpui.examples.apps.launcher.LauncherSettings
+import dev.kpui.examples.apps.launcher.HomeText
 import dev.kpui.examples.apps.launcher.IconSize
 import dev.kpui.examples.apps.launcher.BadgeStyle
 import dev.kpui.examples.apps.launcher.SearchBarPlace
@@ -781,6 +782,36 @@ class LauncherTest {
         // The drawer darkens both.
         model.openDrawer()
         assertFalse(model.darkSigns || model.darkButtons)
+    }
+
+    @Test
+    fun theTextsColourIsTheUsersWhereTheWallpaperSaysNothing() {
+        // Samsung's live wallpapers report no colours: white text, also on a light pink one.
+        model.wallpaperTone = WallpaperTone.Unknown
+        host.renderPng()
+        assertEquals(true, window.contentIsDark)
+
+        model.startEditing()
+        model.openSettings()
+        settle()
+        host.scrollSettingsTo("home-text-dark")
+        window.click("home-text-dark")
+        model.closeSettings()
+        model.stopEditing()
+        settle()
+        assertEquals(WallpaperTone.Bright, model.homeTone)
+        assertEquals(false, window.contentIsDark, "the signs follow while nothing else is known about the bar")
+        assertEquals(HomeText.Dark, LauncherSettings.of(model.settings.toMap()).homeText)
+
+        // A wallpaper that is known to be light keeps its plain dark text.
+        model.wallpaperTone = WallpaperTone.Light
+        assertEquals(WallpaperTone.Light, model.homeTone)
+        // White against the wallpaper's word has the stronger shadow.
+        model.changeSettings { it.copy(homeText = HomeText.White) }
+        assertEquals(WallpaperTone.Unknown, model.homeTone)
+        model.wallpaperTone = WallpaperTone.Dark
+        assertEquals(WallpaperTone.Dark, model.homeTone)
+        assertEquals(HomeText.Auto, LauncherSettings.of(mapOf("home-text" to "pink")).homeText)
     }
 
     @Test

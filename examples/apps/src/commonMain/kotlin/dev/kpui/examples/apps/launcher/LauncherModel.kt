@@ -612,6 +612,13 @@ enum class BadgeStyle { Count, Dot }
 enum class StatusBarSigns(val label: String) { Auto("Auto"), White("White"), Dark("Dark") }
 
 /**
+ * The colour of the clock, the date and the labels on the home screen. [Auto] goes by the
+ * wallpaper; the other two are for a wallpaper that says nothing about itself, as Samsung's own
+ * live ones do, or says the wrong thing.
+ */
+enum class HomeText(val label: String) { Auto("Auto"), White("White"), Dark("Dark") }
+
+/**
  * What the user can change in the launcher's settings (from the edit mode). Saved with the
  * layout as `set` lines; a value this launcher does not know keeps the default.
  */
@@ -635,6 +642,8 @@ data class LauncherSettings(
     val searchEngine: SearchEngine = SearchEngine.Startpage,
     /** The colour of the status bar's clock and symbols over the home screen. */
     val statusBarSigns: StatusBarSigns = StatusBarSigns.Auto,
+    /** The colour of the clock, the date and the labels on the home screen. */
+    val homeText: HomeText = HomeText.Auto,
     /** How many apps a home page holds. */
     val grid: HomeGrid = HomeGrid.FourByFive,
     /** How app icons are cut. */
@@ -661,6 +670,7 @@ data class LauncherSettings(
         "badge-style" to badgeStyle.name.lowercase(),
         "search-engine" to searchEngine.name.lowercase(),
         "status-bar-signs" to statusBarSigns.name.lowercase(),
+        "home-text" to homeText.name.lowercase(),
         GRID to grid.key,
         "icon-shape" to iconShape.name.lowercase(),
         "dock-size" to dockSize.toString(),
@@ -695,6 +705,7 @@ data class LauncherSettings(
                 badgeStyle = BadgeStyle.entries.firstOrNull { it.name.lowercase() == map["badge-style"] } ?: default.badgeStyle,
                 searchEngine = SearchEngine.entries.firstOrNull { it.name.lowercase() == map["search-engine"] } ?: default.searchEngine,
                 statusBarSigns = StatusBarSigns.entries.firstOrNull { it.name.lowercase() == map["status-bar-signs"] } ?: default.statusBarSigns,
+                homeText = HomeText.entries.firstOrNull { it.name.lowercase() == map["home-text"] } ?: default.homeText,
                 grid = HomeGrid.of(map[GRID]),
                 iconShape = IconShape.entries.firstOrNull { it.name.lowercase() == map["icon-shape"] } ?: default.iconShape,
                 dockSize = map["dock-size"]?.toIntOrNull()?.takeIf { it in DOCK_SIZES } ?: default.dockSize,
@@ -1142,6 +1153,31 @@ class LauncherModel(
     var wallpaperTone by state(WallpaperTone.Dark)
 
     /**
+     * The tone the home screen is drawn for: [wallpaperTone], unless the user has chosen the
+     * text's colour. Text chosen against the wallpaper's own word gets the stronger ground
+     * around it, since nobody knows what is behind it then.
+     */
+    val homeTone: WallpaperTone
+        get() {
+            val tone = wallpaperTone
+            return when (settings.homeText) {
+                HomeText.Auto -> tone
+                HomeText.White -> if (tone.darkText) WallpaperTone.Unknown else tone
+                HomeText.Dark -> if (tone.darkText) tone else WallpaperTone.Bright
+            }
+        }
+
+    /**
+     * The tone for a clock at the top of a page. Where nothing is known of the picture as a whole,
+     * the strip behind the status bar just above it may be: the clock goes by that one, while the
+     * labels below stay light, since the picture can be dark there.
+     */
+    val topTone: WallpaperTone
+        get() = homeTone.let { tone ->
+            if (settings.homeText == HomeText.Auto && tone == WallpaperTone.Unknown && behindStatusBar == BarGround.Light) WallpaperTone.Bright else tone
+        }
+
+    /**
      * What the wallpaper has behind the status bar and behind the system's buttons, or `null`
      * where the launcher may not look at the picture; its tone has to do then.
      */
@@ -1177,7 +1213,7 @@ class LauncherModel(
     val shadesStatusBar: Boolean get() = !ownStatusBar && signsNeedShade
 
     private fun isLight(ground: BarGround?): Boolean =
-        if (ground == null) wallpaperTone.darkText else ground == BarGround.Light
+        if (ground == null) homeTone.darkText else ground == BarGround.Light
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.

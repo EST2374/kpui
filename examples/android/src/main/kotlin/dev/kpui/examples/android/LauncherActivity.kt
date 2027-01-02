@@ -20,6 +20,7 @@ import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
@@ -230,10 +231,15 @@ class LauncherActivity : Activity() {
      * Looks how bright the wallpaper is behind each bar. Android tells an app only about the
      * picture as a whole, which can be dark below a white sky, and shows the picture to those
      * that may manage all files, as kpui's file manager asks to; without that the whole
-     * picture's tone has to do.
+     * picture's tone has to do, or what a Samsung phone says ([SamsungWallpaper]).
      */
     private fun readWallpaper() {
-        if (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager()) return
+        if (Build.VERSION.SDK_INT < 30 || !Environment.isExternalStorageManager()) {
+            model.behindStatusBar = SamsungWallpaper.behind(contentResolver, SamsungWallpaper.STATUS_BAR)
+            model.behindButtons = SamsungWallpaper.behind(contentResolver, SamsungWallpaper.BUTTONS)
+            placeStatusBar()
+            return
+        }
         val screen = getSystemService(WindowManager::class.java).currentWindowMetrics
         val bars = screen.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
         val width = screen.bounds.width()
@@ -264,8 +270,10 @@ class LauncherActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 wideWallpaper = wide
-                model.behindStatusBar = grounds?.first
-                model.behindButtons = grounds?.second
+                model.behindStatusBar =
+                    if (grounds != null) grounds.first else SamsungWallpaper.behind(contentResolver, SamsungWallpaper.STATUS_BAR)
+                model.behindButtons =
+                    if (grounds != null) grounds.second else SamsungWallpaper.behind(contentResolver, SamsungWallpaper.BUTTONS)
                 placeStatusBar()
             }
         }
@@ -371,6 +379,8 @@ class LauncherActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        // Another wallpaper is chosen in the settings or the edit mode's page, away from here.
+        systemWallpaper.still = SystemWallpaper.staysPut(WallpaperManager.getInstance(this).wallpaperInfo?.component)
         // Widgets update their views only while their host listens.
         widgets.startListening()
     }
@@ -444,19 +454,37 @@ internal inline fun <T> whileThere(gone: T, ask: () -> T): T = try {
  */
 @TargetApi(27)
 private class WallpaperWatcher(context: Context, private val onTone: (WallpaperTone) -> Unit) {
+    private val resolver = context.contentResolver
     private val manager = WallpaperManager.getInstance(context)
     private val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
-        if (which and WallpaperManager.FLAG_SYSTEM != 0) onTone(toneOf(colors))
+        if (which and WallpaperManager.FLAG_SYSTEM != 0) tell(colors)
+    }
+
+    // On the main thread, where the model's state is changed.
+    private val main = Handler(Looper.getMainLooper())
+
+    // Samsung's word comes some time after the wallpaper, and no colours with it.
+    private val samsungs = object : ContentObserver(main) {
+        override fun onChange(selfChange: Boolean) = look()
     }
 
     init {
-        onTone(toneOf(manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)))
-        // On the main thread, where the model's state is changed.
-        manager.addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+        look()
+        manager.addOnColorsChangedListener(listener, main)
+        for (setting in listOf(SamsungWallpaper.FONT, SamsungWallpaper.STATUS_BAR, SamsungWallpaper.BUTTONS)) {
+            resolver.registerContentObserver(Settings.System.getUriFor(setting), false, samsungs)
+        }
     }
 
-    fun stop() = manager.removeOnColorsChangedListener(listener)
+    private fun look() = tell(manager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM))
 
+    private fun tell(colors: WallpaperColors?) =
+        onTone(if (colors == null && SamsungWallpaper.isLight(resolver, SamsungWallpaper.FONT)) WallpaperTone.Bright else toneOf(colors))
+
+    fun stop() {
+        manager.removeOnColorsChangedListener(listener)
+        resolver.unregisterContentObserver(samsungs)
+    }
 }
 
 /**
@@ -497,7 +525,8 @@ internal fun sharesOf(colors: WallpaperColors): List<Pair<Int, Int>>? {
         fun has(ints: Int) = parcel.dataAvail() >= ints * Int.SIZE_BYTES
         if (!has(1)) return null
         val main = parcel.readInt()
-        if (main !in 1..MAIN_COLOURS || !has(main + 1)) return null
+        // Android names three main colours, Samsung's seven.
+        if (main !in 1..COUNTED_COLOURS || !has(main + 1)) return null
         val first = parcel.readInt()
         repeat(main - 1) { parcel.readInt() }
         if (first != colors.primaryColor.toArgb()) return null
@@ -511,8 +540,7 @@ internal fun sharesOf(colors: WallpaperColors): List<Pair<Int, Int>>? {
     }
 }
 
-/** How many main colours a wallpaper reports at most, and more colours than Android ever counts in one. */
-private const val MAIN_COLOURS = 3
+/** More colours than Android ever counts in a wallpaper, or names as its main ones. */
 private const val COUNTED_COLOURS = 4096
 
 /** The request code of the question which app is the home app; its answer is looked up, not read. */

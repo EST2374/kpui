@@ -2,6 +2,8 @@ package dev.kpui.examples.apps
 
 import dev.kpui.*
 import dev.kpui.desktop.HeadlessWindow
+import dev.kpui.examples.apps.launcher.BarGround
+import dev.kpui.examples.apps.launcher.HomeText
 import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
@@ -326,5 +328,20 @@ class LauncherWallpaperTest {
         val strong = shadows().single()
         assertTrue(strong.color.alpha > soft.color.alpha && strong.blur > soft.blur, "$soft, $strong")
         assertTrue(abs(strong.color.red) < 0.1f)
+
+        // Unless the phone says at least that it is light behind the status bar, as a Galaxy S24
+        // does: then the clock just below is dark, and the labels further down stay white.
+        model.behindStatusBar = BarGround.Light
+        val atTop = clockContrast(WallpaperTone.Unknown)
+        assertTrue(atTop > 7.0, "the clock at the top: $atTop")
+        File("build/launcher/wallpaper-pink-unknown.png").copyTo(File("build/launcher/wallpaper-pink-top.png"), overwrite = true)
+        assertEquals(setOf(true, false), shadows().map { it.color.red > 0.9f }.toSet(), "a glow there, shadows elsewhere")
+        // The user's word is for all of it.
+        model.changeSettings { it.copy(homeText = HomeText.White) }
+        clockContrast(WallpaperTone.Unknown)
+        assertEquals(listOf(strong), shadows(), "white text everywhere")
+        model.changeSettings { it.copy(homeText = HomeText.Dark) }
+        assertTrue(clockContrast(WallpaperTone.Unknown) > 7.0)
+        assertTrue(shadows().all { it.color.red > 0.9f }, "${shadows()}")
     }
 }

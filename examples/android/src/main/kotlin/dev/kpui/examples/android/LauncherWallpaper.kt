@@ -1,11 +1,15 @@
 package dev.kpui.examples.android
 
 import android.app.WallpaperManager
+import android.content.ComponentName
+import android.content.ContentResolver
 import android.os.Build
+import android.provider.Settings
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import dev.kpui.Point
+import dev.kpui.examples.apps.launcher.BarGround
 import dev.kpui.examples.apps.launcher.WallpaperHost
 import dev.kpui.examples.apps.launcher.WallpaperShift
 import kotlin.math.abs
@@ -59,6 +63,21 @@ internal class SystemWallpaper(
             showCover()
         }
 
+    /**
+     * Whether the wallpaper hears of the pages and never moves ([staysPut]): then it is not told.
+     * A message with every frame of a swipe keeps its process at work for nothing.
+     */
+    var still = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) {
+                stepsFor = 0
+                placed = false
+                place()
+            }
+        }
+
     override fun pagesAt(position: Float, pages: Int) {
         this.position = position
         this.pages = pages
@@ -72,7 +91,7 @@ internal class SystemWallpaper(
         if (pages == 0) return
         val token = view()?.windowToken ?: return
         val to = WallpaperShift.at(position, pages)
-        try {
+        if (!still) try {
             if (stepsFor != pages) {
                 manager.setWallpaperOffsetSteps(WallpaperShift.step(pages), 1f)
                 stepsFor = pages
@@ -129,11 +148,46 @@ internal class SystemWallpaper(
         window.attributes = attributes
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Whether the live wallpaper [service] stays where it is whatever the pages do. Android
+         * has no word for it, so this is a list of those that were seen to: Samsung's own on a
+         * Galaxy S24 did not move by a pixel, and its process took three and a half times the
+         * processor's time while the pages turned.
+         */
+        fun staysPut(service: ComponentName?): Boolean = service?.className in STILL
+
+        private val STILL = setOf("com.samsung.android.wallpaper.live.layered.LayeredWallpaperService")
+
         /** How far the wallpaper is out of focus behind the open drawer, in kpui's pixels. */
-        const val BLUR = 24f
+        private const val BLUR = 24f
 
         /** How near to a page the pages count as resting on it. */
-        const val AT_REST = 0.001f
+        private const val AT_REST = 0.001f
     }
+}
+
+/**
+ * What a Samsung phone says of its wallpaper, for its own launcher: settings that are 1 where the
+ * picture is light enough for dark text. Its live wallpapers report no colours to anyone, and this
+ * is all there is to know of them. Another phone has no such settings, and says nothing.
+ *
+ * Only a 1 counts. On a Galaxy S24 [FONT] was 0 on a picture that is light behind the clock and
+ * dark behind some of the labels, so a 0 is no word for a dark picture.
+ */
+internal object SamsungWallpaper {
+    /** The text of the home screen as a whole. */
+    const val FONT = "need_dark_font"
+    const val STATUS_BAR = "need_dark_statusbar"
+    const val BUTTONS = "need_dark_navigationbar"
+
+    fun isLight(resolver: ContentResolver, setting: String): Boolean = try {
+        Settings.System.getInt(resolver, setting, 0) == 1
+    } catch (e: SecurityException) {
+        // Android may refuse an app what is not in its own list of settings.
+        false
+    }
+
+    /** What is behind the bar of [setting], as far as it says. */
+    fun behind(resolver: ContentResolver, setting: String): BarGround? = if (isLight(resolver, setting)) BarGround.Light else null
 }

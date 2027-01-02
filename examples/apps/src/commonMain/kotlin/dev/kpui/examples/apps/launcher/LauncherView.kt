@@ -447,7 +447,7 @@ class LauncherView(
         id("launcher")
         col(); relative()
         windowHeight = windowSize().height
-        val lightWallpaper = model.wallpaperTone.darkText
+        val lightWallpaper = model.homeTone.darkText
         val drawerShown = model.drawerOpen || model.drawerMoving || pull >= 0f
         val darkInk = darkSigns
         if (systemWallpaper) {
@@ -535,7 +535,7 @@ class LauncherView(
     // -----------------------------------------------------------------------------------------
 
     /** The colour that stands for the wallpaper, which the launcher is told no more about than whether it is light. */
-    private fun wallpaperColor(): Color = if (model.wallpaperTone.darkText) LightGround else LauncherColors.Night
+    private fun wallpaperColor(tone: WallpaperTone = model.homeTone): Color = if (tone.darkText) LightGround else LauncherColors.Night
 
     /** What the skin has between the wallpaper and the home screen or the drawer ([role]), if anything. */
     private fun fillOf(role: String): Color? = look.worn.over(wallpaperColor()).look(role).fill
@@ -581,7 +581,7 @@ class LauncherView(
         id("kids")
         // In the surface's flow, which keeps it out of the system bars already.
         flex1(); col(); gap(20.px); px(20.px); pt(24.px); pb(16.px)
-        textShadow(groundOfText())
+        textShadow(groundOfText(model.homeTone))
         div {
             col(); gap(2.px); flexNone()
             clockText(model.time, 56f)
@@ -791,7 +791,7 @@ class LauncherView(
         }
         // Light text gets a soft dark shadow, as on Android's launchers, so that it reads on a
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
-        if (fillOf("home") == null) textShadow(groundOfText())
+        if (fillOf("home") == null) textShadow(groundOfText(model.homeTone))
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (model.editing) model.stopEditing() }
         // An element that takes clicks is read as one button, everything inside it merged into
@@ -1297,9 +1297,14 @@ class LauncherView(
     /**
      * The clock widget: the time, which opens the clock app, and the date, which opens the
      * calendar. A long press starts the edit mode, where it can be dragged and taken off.
+     * [atTop] is a clock on a page's first row, which can have a colour of its own
+     * ([LauncherModel.topTone]).
      */
-    private fun ParentElement.clockWidget() = div {
+    private fun ParentElement.clockWidget(atTop: Boolean) = div {
         id("clock")
+        val tone = if (atTop && fillOf("home") == null) model.topTone else model.homeTone
+        val worn = if (tone == model.homeTone) null else look.worn.over(wallpaperColor(tone))
+        if (worn != null) textShadow(groundOfText(tone))
         val settings = model.settings
         col(); justifyCenter(); gap(2.px); px(if (compact) 20.px else 32.px); relative(); minH(0.px)
         if (settings.clockAlign == ClockAlign.Center) itemsCenter() else itemsStart()
@@ -1317,13 +1322,13 @@ class LauncherView(
         div {
             id("time"); cursorPointer(); active { opacity(0.6f) }
             onClick { if (!model.editing) model.openClock() }
-            val time = lookOf("clock")
+            val time = worn?.look("clock") ?: lookOf("clock")
             clockText(model.time, minOf(time.size * if (large) LARGE_CLOCK else 1f, homeBox.width * CLOCK_FILL)) { weight(time.weight); color(time.text); time.font?.let { fontFamily(it) } }
         }
         div {
             id("date"); cursorPointer(); active { opacity(0.6f) }
             onClick { if (!model.editing) model.openCalendar() }
-            val date = lookOf("date")
+            val date = worn?.look("date") ?: lookOf("date")
             text(model.date) { written(date); if (large) size((date.size + 2f).px) }
         }
         if (model.editing) {
@@ -1373,7 +1378,7 @@ class LauncherView(
                 }
             }
         }
-        if (widgetId == LauncherModel.CLOCK) inner.clockWidget().flex1() else inner.hostedWidget(widgetId, page).flex1()
+        if (widgetId == LauncherModel.CLOCK) inner.clockWidget(atTop = spot.row == 0).flex1() else inner.hostedWidget(widgetId, page).flex1()
         add(inner)
     }
 
@@ -2832,7 +2837,7 @@ class LauncherView(
      * tell whether they are light, and a picture that is neither light nor dark as a whole can be
      * light where the clock is: there the shadow is a stronger one.
      */
-    private fun groundOfText(): TextShadow = when (model.wallpaperTone) {
+    private fun groundOfText(tone: WallpaperTone): TextShadow = when (tone) {
         WallpaperTone.Light -> TextShadow.None
         WallpaperTone.Bright -> LabelGlow
         WallpaperTone.Dark -> LabelShadow
