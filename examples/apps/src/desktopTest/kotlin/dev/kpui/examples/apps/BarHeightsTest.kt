@@ -101,6 +101,25 @@ class BarHeightsTest {
         assertEquals(8f to 44f, button.y to button.height, "the way back beside \"$title\"")
     }
 
+    /** A name with a line under it, as [topBar] writes the two. */
+    private class TwoLines(val title: String, val under: String) : View() {
+        override fun render(): Element = surface { col(); underTop(bar = { topBar(title, onBack = {}, subtitle = under) }) { div { } } }
+    }
+
+    @Test
+    fun aChatsNameStandsAsClearOfItsPillAsATitleWithASecondLine() {
+        for ((id, under) in listOf("1" to "Private", "2" to null)) {
+            val model = ChatModel()
+            val window = open(ChatView(model)) { model.select(id) }
+            val chat = model.chats.first { it.id == id }
+            fun HeadlessWindow.line(words: String) = find { it.text == words && it.isVisible }.minBy { it.bounds.y }.bounds
+            val second = under ?: chat.names
+            val bar = open(TwoLines(chat.name, second))
+            assertEquals(bar.line(chat.name).y, window.line(chat.name).y, 0.1f, "\"${chat.name}\" from the top")
+            assertEquals(bar.line(second).bottom, window.line(second).bottom, 0.1f, "\"$second\" from the foot")
+        }
+    }
+
     @Test
     fun theTitlesOfThePagesBehindTheFirstOneAreAlike() {
         val phone = phone()

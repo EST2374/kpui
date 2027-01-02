@@ -125,21 +125,22 @@ internal class ConversationView(private val model: ChatModel) : View() {
         topHeading(back = if (compact) ({ tool(AppIcons.Back, "Back", "back") { model.closeChat() } }) else null) {
             id("about-chat"); gap(if (compact) 6.px else 10.px); if (!compact) pl(4.px); pr(16.px); cursorPointer(); asButton(); keepFocus()
             onClick { model.open(ChatPage.Info) }
-            face(model, chat, 40f)
+            face(model, chat, 36f)
+            // In the sizes of a [topBar] with a subtitle, which leave both lines clear of the pill's edge.
             div {
-                col(); minW(0.px); gap(1.px)
+                col(); minW(0.px)
                 text(chat.name) { size(17.px); weight(FontWeight.Medium); ellipsis(); role(Role.Heading) }
                 div {
-                    row(); itemsCenter(); gap(4.px); fontWeight(FontWeight.Normal)
+                    row(); itemsCenter(); gap(4.px); textSize(12.px); fontWeight(FontWeight.Normal)
                     when {
-                        chat.typing -> text("typing…") { size(13.px); color(palette.accent) }
-                        chat.group -> text(chat.names) { size(13.px); color(palette.textMuted); ellipsis(); minW(0.px) }
+                        chat.typing -> text("typing…") { color(palette.accent) }
+                        chat.group -> text(chat.names) { color(palette.textMuted); ellipsis(); minW(0.px) }
                         // Nothing about "online": the server does not tell who is there (docs/MESSENGER-ROADMAP.md).
                         chat.private -> {
-                            icon(AppIcons.Lock) { size(13.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
-                            text("Private") { size(13.px); color(palette.textMuted) }
+                            icon(AppIcons.Lock) { size(12.px); stroke(1.8f); flexNone(); color(palette.textMuted) }
+                            text("Private") { color(palette.textMuted) }
                         }
-                        else -> text("Not private") { size(13.px); color(palette.textMuted) }
+                        else -> text("Not private") { color(palette.textMuted) }
                     }
                 }
             }
