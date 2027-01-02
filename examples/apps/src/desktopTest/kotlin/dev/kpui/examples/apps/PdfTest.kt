@@ -217,6 +217,9 @@ class PdfTest {
         window.slide()
         assertEquals(PdfScreen.Pages, model.nav.top)
         assertTrue(window.shows("Pages"))
+        // The number of the page one comes from, on the accent's wash, in the text's colour.
+        val number = window.find(within = "tile-0") { it.text == "1" }.last()
+        assertTrue(window.drawsNearly(rgb(0x111111), number.bounds), "the chosen page's number can be read")
         window.click("tile-7")
         window.slide()
         assertEquals(PdfScreen.Reader, model.nav.top)
@@ -402,7 +405,7 @@ class PdfTest {
         model.start()
         window.settle()
         assertTrue(window.shows("kpui handbook.pdf"))
-        window.click("close")
+        window.click("back")
         assertEquals(1, closed)
         // Its own pages keep their own way back.
         model.openPages()
@@ -413,7 +416,7 @@ class PdfTest {
         assertEquals(1, closed)
 
         val alone = open()
-        assertTrue(runCatching { alone.window.boundsOf("close") }.isFailure, "by itself the reader has nowhere to go back to")
+        assertTrue(runCatching { alone.window.boundsOf("back") }.isFailure, "by itself the reader has nowhere to go back to")
         window.dispose()
     }
 

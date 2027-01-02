@@ -111,15 +111,30 @@ class PhoneModel(
         return contacts.contacts.firstOrNull { it.id == id }
     }
 
+    // The page a contact was opened from when that was not the contacts: the calls, to which back returns.
+    private var openedFrom: PhoneTab? = null
+
     /** Opens [contact]'s page, from the contacts or from a call. */
-    fun open(contact: Contact) {
-        contactId = contact.id
+    fun open(contact: Contact) = openPage(contact.id, from = tab.takeIf { it != PhoneTab.Contacts })
+
+    private fun openPage(id: Long, from: PhoneTab?) {
+        openedFrom = from
+        contactId = id
         tab = PhoneTab.Contacts
     }
 
-    /** Back from a contact's page to the list. */
+    /** Back from a contact's page to where it was opened: the list, or the calls. */
     fun closeContact() {
         contactId = null
+        openedFrom?.let { tab = it }
+        openedFrom = null
+    }
+
+    /** Shows [page], as its tab does; the one that shows already goes back to its start. */
+    fun show(page: PhoneTab) {
+        openedFrom = null
+        if (tab == page) contactId = null
+        tab = page
     }
 
     /** The calls with any of [contact]'s numbers, newest first. */
@@ -233,17 +248,16 @@ class PhoneModel(
         }
         editor?.release()
         val deleted = {
-            // Back on the list, read again without the contact.
+            // Back where the contact was opened, on a list read again without it.
             closeEditor()
-            contactId = null
+            closeContact()
             contacts.start()
         }
         editor = ContactEditorModel(source, asker, contact?.id, number, deleted) { saved ->
             closeEditor()
             if (saved != null) {
                 // The saved contact's page, on the list it is read into again.
-                contactId = saved
-                tab = PhoneTab.Contacts
+                openPage(saved, from = if (tab == PhoneTab.Contacts) openedFrom else tab)
                 contacts.start()
             }
         }

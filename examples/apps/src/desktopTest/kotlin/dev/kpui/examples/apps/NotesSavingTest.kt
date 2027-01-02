@@ -308,7 +308,8 @@ class NotesSavingTest {
         val (window, _) = window(FolderNoteStore(disk))
         window.advance(1_000)
         assertFalse(window.shows("No notes yet"))
-        assertTrue(window.shows("Your notes could not be read. They are not deleted."))
+        assertTrue(window.shows("Your notes could not be read."))
+        assertTrue(window.shows("They are not deleted."))
         File("build/notes/unread-folder.png").apply { parentFile.mkdirs() }.writeBytes(window.renderPng())
     }
 

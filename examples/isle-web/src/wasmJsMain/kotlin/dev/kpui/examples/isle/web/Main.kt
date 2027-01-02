@@ -5,12 +5,14 @@ import dev.kpui.ToggleInspector
 import dev.kpui.View
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.Feedback
+import dev.kpui.examples.apps.TimeStyle
 import dev.kpui.examples.apps.toolbox.ToolboxApp
 import dev.kpui.examples.apps.toolbox.ToolboxGroup
 import dev.kpui.examples.apps.toolbox.ToolboxIcons
 import dev.kpui.examples.apps.toolbox.ToolboxModel
 import dev.kpui.examples.apps.toolbox.ToolboxView
 import dev.kpui.examples.offline.keepForOffline
+import dev.kpui.examples.platform.systemClock
 import dev.kpui.rgb
 import dev.kpui.web.BrowserStorage
 import dev.kpui.web.BrowserWindow
@@ -52,6 +54,7 @@ fun main() {
             Kpui.keymap.bind("ctrl-shift-i", ToggleInspector)
             BrowserStorage.install(APP)
             AppLook.keepIn(Kpui.settings(AppLook.STORE))
+            TimeStyle.twelveHours = { systemClock.twelveHours }
             KeptFiles.onProblem = { reason -> showNotice("What you write here is gone when the page is closed. $reason") }
             KeptFiles.load()
             lateinit var page: RunningApp

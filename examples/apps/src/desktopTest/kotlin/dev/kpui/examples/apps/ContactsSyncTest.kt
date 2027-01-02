@@ -281,7 +281,7 @@ class ContactsSyncTest {
             type("account-password", "secret-password")
             tap("sign-in")
             pc.syncNow()
-            tap("account-back")
+            tap("back")
             assertTrue(window.shows("Contacts"))
             assertEquals(2, server.items(account, "contacts").size)
             window.clickText("Anna Berg"); window.advance(400)

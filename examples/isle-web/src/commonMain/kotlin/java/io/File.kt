@@ -234,14 +234,33 @@ internal interface FileKeeper {
     fun removed(path: String)
 }
 
-/** A file opened to be made as long as wanted, which is all the apps use of Java's class. */
-class RandomAccessFile(private val file: File, mode: String) : AutoCloseable {
+/** A file opened to be read from any place or made as long as wanted, which is all the apps use of Java's class. */
+class RandomAccessFile(private val file: File, private val mode: String) : AutoCloseable {
+    private var at = 0L
+
     init {
-        require(mode == "rw") { "Only rw, not $mode" }
+        require(mode == "r" || mode == "rw") { "Only r and rw, not $mode" }
+        if (mode == "r" && !file.isFile) throw IOException("${file.path} is no file")
+    }
+
+    fun length(): Long = file.length()
+
+    /** The next [readFully] begins at [position]. */
+    fun seek(position: Long) {
+        if (position < 0) throw IOException("Negative seek offset")
+        at = position
+    }
+
+    /** Fills [into] from where it stands, or throws an [EOFException] where the file ends before. */
+    fun readFully(into: ByteArray) {
+        if (at + into.size > length()) throw EOFException("${into.size} bytes at $at of ${length()}")
+        file.readBytes().copyInto(into, 0, at.toInt(), at.toInt() + into.size)
+        at += into.size
     }
 
     /** Makes the file [length] bytes long; the new ones are zeros and take no memory. */
     fun setLength(length: Long) {
+        if (mode == "r") throw IOException("${file.path} is open for reading only")
         val old = if (file.exists()) file.readBytes() else ByteArray(0)
         file.write(if (old.size > length) old.copyOf(length.toInt()) else old, length)
     }

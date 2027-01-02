@@ -289,7 +289,7 @@ class GalleryOwnAlbumsTest {
         // The old name is selected, so typing replaces it; one that is taken says so.
         window.window.textInput("Camera")
         window.settle()
-        assertTrue(window.shows("There is an album \"Camera\" already."))
+        assertTrue(window.shows("There is an album “Camera” already."))
         window.window.textInput("man")
         window.settle()
         window.tap("name-done")

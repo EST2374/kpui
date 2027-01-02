@@ -14,8 +14,9 @@ private const val WIDE = 100_000f
 private const val HEADS_UP = 140f
 
 /**
- * The phone's surfaces on its first screen: the home screen, over the apps while it is there; the
- * strip at the foot and the status bar over that, and the lock screen over everything.
+ * The phone's surfaces: on its first screen the home screen, over the apps while it is there, and
+ * the strip at the foot and the status bar over that; on every screen the lock screen over
+ * everything, for a second one shows apps as well. [PhoneLayers] says when which of them is made.
  *
  * The home screen and the status bar are as large as the screen all the time, and only what they
  * take of the finger changes: a new size would flicker. The home screen is on the highest level
@@ -29,8 +30,8 @@ internal class PhoneSurfaces(private val scope: ApplicationScope, private val ph
     private var home: SdlWindow? = null
     private var strip: SdlWindow? = null
     private var bar: SdlWindow? = null
-    private var lock: SdlWindow? = null
     private val stripView = PhoneStripView(phone, look)
+    private val layers = PhoneLayers(phone, secure = phone::secure, openLock = ::openLock, closeLock = SdlWindow::close, openPhone = ::openPhone)
     private var screen: DesktopScreen? = null
     private var homeTakes: Boolean? = null
     private var barTakes: Float? = null
@@ -48,15 +49,21 @@ internal class PhoneSurfaces(private val scope: ApplicationScope, private val ph
     }
 
     fun followScreens() {
-        val now = scope.screens.firstOrNull { it.height > 0 } ?: return
+        // One that is only being set up has no size yet, and shows nothing.
+        val screens = scope.screens.filter { it.height > 0 }
+        val now = screens.firstOrNull()
         val before = screen
-        screen = now
-        stripView.reach = now.height.toFloat()
-        if (before == null || home == null) return open(now)
-        if (before.height != now.height) bar?.resizeLayer(0, now.height)
+        if (now != null) {
+            screen = now
+            stripView.reach = now.height.toFloat()
+        }
+        layers.followScreens(screens.map { it.name })
+        if (now != null && before != null && before.height != now.height) bar?.resizeLayer(0, now.height)
     }
 
-    private fun open(on: DesktopScreen) {
+    /** What a phone that is open shows, on its first screen. */
+    private fun openPhone() {
+        val on = screen ?: return
         val name = on.name.ifEmpty { null }
         val sides = setOf(LayerEdge.Left, LayerEdge.Right)
         front = scope.layer(LayerOptions("kpui-phone-front", LayerLevel.Background, LayerEdge.entries.toSet(), reserve = -1, screen = name)) { PhoneFrontView(phone, look) }
@@ -67,6 +74,8 @@ internal class PhoneSurfaces(private val scope: ApplicationScope, private val ph
     }
 
     private fun follow() {
+        // Nothing to set before they are there, and openPhone comes back here.
+        if (home == null) return
         val takesHome = phone.home.showing
         if (takesHome != homeTakes) { homeTakes = takesHome; home?.setLayerInput(if (takesHome) null else Rect(0f, 0f, 0f, 0f)) }
         val takesBar = if (phone.shade.showing) WIDE else if (phone.peek.open) PHONE_BAR + HEADS_UP else PHONE_BAR.toFloat()
@@ -74,16 +83,13 @@ internal class PhoneSurfaces(private val scope: ApplicationScope, private val ph
         // Only for looking for an app: else the keys belong to the app in front.
         val types = phone.drawer.open && phone.home.open
         if (types != homeTypes) { homeTypes = types; home?.setLayerKeyboard(if (types) LayerKeyboard.OnDemand else LayerKeyboard.None) }
-        // Not here: the press that opened the phone is still being handled by its window.
-        if (phone.locked != (lock != null)) launch { followLock() }
     }
 
-    private fun followLock() {
-        if (!phone.locked) { lock?.close(); lock = null; return }
-        if (lock != null) return
-        phone.secure()
-        val options = LayerOptions("kpui-phone-lock", LayerLevel.Overlay, LayerEdge.entries.toSet(), reserve = -1, keyboard = LayerKeyboard.Exclusive, screen = screen?.name?.ifEmpty { null })
-        lock = scope.layer(options, look.current.palette.window) { PhoneLockView(phone, look, screen?.name.orEmpty()) }
+    private fun openLock(on: String, closed: () -> Unit): SdlWindow? {
+        val options = LayerOptions("kpui-phone-lock", LayerLevel.Overlay, LayerEdge.entries.toSet(), reserve = -1, keyboard = LayerKeyboard.Exclusive, screen = on.ifEmpty { null })
+        // A screen can go again before its surface is there.
+        return try { scope.layer(options, look.current.palette.window) { PhoneLockView(phone, look, on) } } catch (error: IllegalStateException) { println("kpui-shell: ${error.message}"); null }
+            ?.also { it.onClosed = closed }
     }
 }
 

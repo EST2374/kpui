@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.settings
 
+import dev.kpui.examples.apps.lengthText
+import dev.kpui.examples.apps.clockText
 import dev.kpui.Image
 import dev.kpui.PermissionState
 
@@ -122,14 +124,13 @@ enum class AppOrder(val title: String) {
     ScreenTime("Screen time"),
 }
 
-/** [millis] of use as people say it: "2 h 05 min", "12 min", "under a minute", "not used". */
+/** [millis] of use as people say it: "2 h 5 min", "12 min", "under a minute", "not used". */
 fun formatUse(millis: Long): String {
     val minutes = millis / 60_000
     return when {
         millis <= 0 -> "Not used"
         minutes == 0L -> "Under a minute"
-        minutes < 60 -> "$minutes min"
-        else -> "${minutes / 60} h ${(minutes % 60).toString().padStart(2, '0')} min"
+        else -> lengthText(minutes)
     }
 }
 
@@ -290,7 +291,7 @@ data class QuietSchedule(
         else -> (0..6).filter(::on).joinToString(", ") { WEEKDAY_NAMES[it] }
     }
 
-    /** When it is on, in a line: "Every day · 22:00 to 07:00 the next day". */
+    /** When it is on, in a line: "Every day · 22:00 to 7:00 the next day". */
     val summary: String get() = "$daysText · ${clockTime(start)} to ${clockTime(end)}${if (overnight) " the next day" else ""}"
 
     companion object {
@@ -305,11 +306,7 @@ data class QuietSchedule(
         /** Monday to Sunday, one letter each, as the day buttons show them. */
         val WEEKDAY_LETTERS = listOf("M", "T", "W", "T", "F", "S", "S")
 
-        /** [minutes] after midnight as a 24-hour clock shows it: "07:05". */
-        fun clockTime(minutes: Int): String {
-            val hour = minutes / 60
-            val minute = minutes % 60
-            return "${if (hour < 10) "0" else ""}$hour:${if (minute < 10) "0" else ""}$minute"
-        }
+        /** [minutes] after midnight as the phone writes times: "7:05", or "7:05 AM". */
+        fun clockTime(minutes: Int): String = clockText(minutes)
     }
 }

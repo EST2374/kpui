@@ -6,10 +6,12 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.cancellation.CancellationException
@@ -126,8 +128,8 @@ class DiskFiles(
     override suspend fun makeFolder(parent: String, name: String): String = withContext(io) {
         val clean = checkName(name)
         val dir = File(file(parent), clean)
-        if (dir.exists()) throw SaidException("\"$clean\" is there already")
-        if (!dir.mkdir()) throw SaidException("Could not make \"$clean\"")
+        if (dir.exists()) throw SaidException("“$clean” is there already")
+        if (!dir.mkdir()) throw SaidException("Could not make “$clean”")
         pathOf(dir)
     }
 
@@ -135,8 +137,8 @@ class DiskFiles(
         val clean = checkName(name)
         val from = file(path)
         val to = File(from.parentFile, clean)
-        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw SaidException("\"$clean\" is there already")
-        if (!from.renameTo(to)) throw SaidException("Could not rename \"${from.name}\"")
+        if (to.exists() && !to.path.equals(from.path, ignoreCase = true)) throw SaidException("“$clean” is there already")
+        if (!from.renameTo(to)) throw SaidException("Could not rename “${from.name}”")
         pathOf(to)
     }
 
@@ -154,14 +156,14 @@ class DiskFiles(
         if (move && from.renameTo(to)) return@withContext pathOf(to)
         // Across storages a rename fails: copy, then delete what was copied.
         try {
-            if (!from.copyRecursively(to, overwrite = false)) throw SaidException("Could not copy \"${from.name}\"")
+            if (!from.copyRecursively(to, overwrite = false)) throw SaidException("Could not copy “${from.name}”")
         } catch (e: Exception) {
             // Half a copy looks like a whole one, and takes the room that just ran out.
             to.deleteRecursively()
             throw e
         }
         to.setLastModified(from.lastModified())
-        if (move && !from.deleteRecursively()) throw SaidException("Copied, but could not remove \"${from.name}\"")
+        if (move && !from.deleteRecursively()) throw SaidException("Copied, but could not remove “${from.name}”")
         pathOf(to)
     }
 
@@ -180,7 +182,7 @@ class DiskFiles(
             info.writeText("$now\n$folder\n$size\n$path\n")
         } catch (e: IOException) {
             info.delete()
-            throw SaidException("\"${from.name}\" was not deleted, because the trash does not take it. If the storage is full, empty the trash first", e)
+            throw SaidException("“${from.name}” was not deleted, because the trash does not take it. If the storage is full, empty the trash first", e)
         }
         if (!from.renameTo(to)) moveByCopy(from, to, info)
         TrashedFile(id, path, folder, size, now)
@@ -202,10 +204,10 @@ class DiskFiles(
         if (copied && (from.deleteRecursively() || !from.exists())) return
         // What is in the trash and no longer in its place has its only copy there.
         if (copied && to.walkTopDown().any { !File(from, it.relativeTo(to).path).exists() }) {
-            throw SaidException("Some of \"${from.name}\" could not be deleted. All of it is in the trash")
+            throw SaidException("Some of “${from.name}” could not be deleted. All of it is in the trash")
         }
         takeBack()
-        throw SaidException("Could not delete \"${from.name}\"")
+        throw SaidException("Could not delete “${from.name}”")
     }
 
     override suspend fun trashed(): List<TrashedFile> = withContext(io) {
@@ -224,7 +226,7 @@ class DiskFiles(
         val parent = file(file.from.substringBeforeLast('/', ""))
         parent.mkdirs()
         val to = free(parent, file.name)
-        if (!stored.renameTo(to)) throw SaidException("Could not restore \"${file.name}\"")
+        if (!stored.renameTo(to)) throw SaidException("Could not restore “${file.name}”")
         File(trashDir, "${file.id}.info").delete()
         pathOf(to)
     }
@@ -267,7 +269,7 @@ class DiskFiles(
             // Half a zip is no zip: it goes, and the reason stays.
             zip.delete()
             if (e is IOException || e is CancellationException) throw e
-            throw SaidException("Could not make \"${zip.name}\"", e)
+            throw SaidException("Could not make “${zip.name}”", e)
         }
         pathOf(zip)
     }
@@ -275,14 +277,14 @@ class DiskFiles(
     override suspend fun extract(path: String): String = withContext(io) {
         val archive = file(path)
         val folder = free(archive.parentFile, archive.name.removeSuffix(".zip").removeSuffix(".ZIP").ifEmpty { "archive" })
-        if (!folder.mkdir()) throw SaidException("Could not make \"${folder.name}\"")
+        if (!folder.mkdir()) throw SaidException("Could not make “${folder.name}”")
         val base = folder.canonicalFile
         // A small zip can unpack to more than the storage holds, and a full one keeps every other
         // app from writing. Where little is free already, a small archive still may take some.
         val before = room(folder)
         val spare = minOf(SPARE_ROOM, before / 2)
         fun leaveRoom() {
-            if (room(folder) < spare) throw SaidException("\"${archive.name}\" is too large: unpacked, it would leave too little free space")
+            if (room(folder) < spare) throw SaidException("“${archive.name}” is too large: unpacked, it would leave too little free space")
         }
         try {
             var entries = 0
@@ -291,12 +293,12 @@ class DiskFiles(
                 while (true) {
                     coroutineContext.ensureActive()
                     val entry = zip.nextEntry ?: break
-                    if (++entries > mostEntries) throw SaidException("\"${archive.name}\" holds more than $mostEntries files, too many to unpack")
+                    if (++entries > mostEntries) throw SaidException("“${archive.name}” holds more than $mostEntries files, too many to unpack")
                     leaveRoom()
                     val to = File(folder, entry.name).canonicalFile
                     // "Zip slip": a name with ../ in it must not write outside the folder.
                     if (to != base && !to.path.startsWith(base.path + File.separator)) {
-                        throw SaidException("\"${archive.name}\" holds a file outside its folder")
+                        throw outside(archive.name)
                     }
                     if (entry.isDirectory) {
                         to.mkdirs()
@@ -321,13 +323,27 @@ class DiskFiles(
                 }
             }
             // A file that is no zip reads as one without entries.
-            if (entries == 0) throw SaidException("\"${archive.name}\" is no zip file this app can open")
+            if (entries == 0) throw SaidException("“${archive.name}” is no zip file this app can open")
+            // Where a piece is missing between two files, the reading ends there as if that were all.
+            val held = entriesSaid(archive)
+            if (held == null || held != MANY_ENTRIES && entries < held) throw unreadable(archive.name, whole = held != null)
         } catch (e: Exception) {
             folder.deleteRecursively()
-            if (e is IOException || e is CancellationException) throw e
-            throw SaidException("\"${archive.name}\" is no zip file this app can open", e)
+            if (e is CancellationException) throw e
+            throw zipTrouble(archive.name, e) { entriesSaid(archive) != null } ?: e
         }
         pathOf(folder)
+    }
+
+    // How many files and folders [archive] says it holds, in the record that closes a zip, behind
+    // which only a comment may stand; `null` without that record, as in a zip that was cut short.
+    private fun entriesSaid(archive: File): Int? = RandomAccessFile(archive, "r").use { file ->
+        val tail = ByteArray(minOf(file.length(), END_RECORD + 0xFFFFL).toInt())
+        file.seek(file.length() - tail.size)
+        file.readFully(tail)
+        fun at(i: Int) = tail[i].toInt() and 0xFF
+        val start = (tail.size - END_RECORD downTo 0).firstOrNull { at(it) == 'P'.code && at(it + 1) == 'K'.code && at(it + 2) == 5 && at(it + 3) == 6 }
+        start?.let { at(it + 10) or (at(it + 11) shl 8) }
     }
 
     // A name in [dir] like [name] that is not taken: "photo.jpg", "photo (2).jpg", ...
@@ -345,7 +361,7 @@ class DiskFiles(
     private fun checkName(name: String): String {
         val clean = name.trim()
         if (clean.isEmpty()) throw SaidException("A name cannot be empty")
-        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain \"/\"")
+        if ('/' in clean || '\\' in clean || clean == "." || clean == "..") throw SaidException("A name cannot contain “/”")
         return clean
     }
 
@@ -360,8 +376,43 @@ class DiskFiles(
         private const val CHECKED_EVERY = 4 * 1024 * 1024
 
         private const val MOST_ENTRIES = 100_000
+
+        // How long the record at a zip's end is without its comment, and what it says instead of a
+        // number of files that it has no room for.
+        private const val END_RECORD = 22
+        private const val MANY_ENTRIES = 0xFFFF
     }
 }
+
+/**
+ * What is wrong with the zip file [name], in words for whoever wanted it unpacked, after reading
+ * it ended in [failure]; `null` where that is not the zip's fault but, say, the storage's. [whole]
+ * tells whether the zip has its end. Java and Android have texts of their own for these, which
+ * name streams and headers.
+ */
+internal fun zipTrouble(name: String, failure: Exception, whole: () -> Boolean): SaidException? {
+    val said = failure.message.orEmpty()
+    return when {
+        failure is SaidException -> null
+        // Android refuses such a name itself, before the app sees it.
+        said.startsWith("Invalid zip entry path") -> outside(name, failure)
+        failure is ZipException && "encrypted" in said -> SaidException("“$name” is locked with a password, and this app cannot unlock it", failure)
+        failure is ZipException && ("compression method" in said || "EXT descriptor" in said) ->
+            SaidException("“$name” is packed in a way this app does not know", failure)
+        failure is ZipException || failure is EOFException -> unreadable(name, whole(), failure)
+        failure is IOException -> null
+        else -> SaidException("“$name” is no zip file this app can open", failure)
+    }
+}
+
+private fun outside(name: String, cause: Exception? = null) =
+    SaidException("“$name” holds a file outside its folder, so it was not unpacked", cause)
+
+private fun unreadable(name: String, whole: Boolean, cause: Exception? = null) = SaidException(
+    if (whole) "“$name” is damaged and cannot be unpacked. If you can, download or copy it again"
+    else "“$name” ends too early, a part of it is missing. If you can, download or copy it again",
+    cause,
+)
 
 /**
  * A made-up phone storage for the desktop, the tests and the screenshots, dated around [now]:
