@@ -3,6 +3,7 @@ package dev.kpui.examples.apps.weather
 import dev.kpui.*
 import dev.kpui.examples.apps.Access
 import dev.kpui.examples.apps.AccessModel
+import dev.kpui.examples.apps.SHADE_COMES
 import dev.kpui.examples.apps.emptyPage
 import dev.kpui.examples.apps.Follows
 import dev.kpui.examples.apps.AppLook
@@ -279,13 +280,10 @@ class WeatherView(
                 div {
                     id("weather-bar"); absolute(); left(0.px); right(0.px); top(statusBar.px)
                     row(); itemsCenter(); h(HEADER.px); px(12.px)
-                    // A round ground of the sky's deep tone under each: what scrolls below
-                    // them stays apart from the signs.
-                    val ground = sky.base.withAlpha(0.6f)
-                    topActions { bg(ground); button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() } }
+                    topActions { overTheSky(sky.base); button("refresh", WeatherIcons.Refresh, "Refresh") { model.refresh() } }
                     div { flex1() }
                     topActions {
-                        bg(ground)
+                        overTheSky(sky.base)
                         child(feedback)
                         button("open-places", WeatherIcons.Pin, "Places") { model.openPlaces() }
                     }
@@ -311,6 +309,19 @@ class WeatherView(
             if (place.id !in model.loading) {
                 div { mt(8.px); pill("try-again", "Try again", filled = true) { model.refresh() } }
             }
+        }
+    }
+
+    /**
+     * The ground of the buttons over the page, in the sky's [deep] tone. At the page's top the scene
+     * shows through it. Once the page is scrolled it is opaque, as every other app's is (docs/LOOK.md,
+     * "The top is the page's"), or the temperatures of the hours would run through the signs.
+     */
+    private fun Div.overTheSky(deep: Color) {
+        overflowHidden(); bg(deep.withAlpha(0.6f)); floatingEdge()
+        canvas({ absolute(); inset(0.px) }) {
+            val there = (page.scrollY / SHADE_COMES).coerceIn(0f, 1f)
+            if (there > 0f) quad(Rect(0f, 0f, width, height), deep.withAlpha(there))
         }
     }
 

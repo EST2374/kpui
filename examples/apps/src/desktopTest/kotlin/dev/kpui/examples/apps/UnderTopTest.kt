@@ -343,6 +343,37 @@ class UnderTopTest {
     }
 
     @Test
+    fun theWeathersHoursDoNotRunThroughTheButtonsOverThem() {
+        val noon = SampleDates.DEC_6_2026_NOON
+        val model = WeatherModel(SampleWeather { noon }, clock = { noon })
+        val window = open { WeatherView(model, weatherThemes(ThemeMode.Light), animate = false) }
+        model.add(SampleWeather.PLACES[0])
+        window.arrive()
+        // What is seen in each button, without the round corners of its ground.
+        fun buttons(name: String): List<List<Int>> {
+            val png = window.renderPng()
+            File(directory, "weather-home-$name.png").writeBytes(png)
+            val image = ImageIO.read(ByteArrayInputStream(png))
+            val scale = image.width / 390
+            return listOf("refresh", "open-places").map { key ->
+                val at = window.boundsOf(key)
+                val (xs, ys) = (at.x.toInt() + 7 until at.right.toInt() - 7) to (at.y.toInt() + 7 until at.bottom.toInt() - 7)
+                ys.flatMap { y -> xs.map { x -> image.getRGB(x * scale, y * scale) } }
+            }
+        }
+        val rest = buttons("rest")
+        window.window.scroll(195f, 600f, 0f, 120f)
+        window.advance(400)
+        val scrolled = buttons("scrolled-0")
+        for ((a, b) in rest.zip(scrolled)) assertTrue(a != b, "at rest the scene shows through the ground")
+        for (step in 1..12) {
+            window.window.scroll(195f, 600f, 0f, 23f)
+            window.advance(400)
+            assertTrue(buttons("scrolled-$step") == scrolled, "the buttons stay as they are whatever passes below them, step $step")
+        }
+    }
+
+    @Test
     fun theRadarsMapRunsUnderItsTitleWithThePlaceInTheMiddleOfWhatIsFree() {
         for ((name, wide, high) in listOf(Triple("weather-radar", 390, 800), Triple("weather-radar-low", 800, 390))) {
             val noon = SampleDates.DEC_6_2026_NOON

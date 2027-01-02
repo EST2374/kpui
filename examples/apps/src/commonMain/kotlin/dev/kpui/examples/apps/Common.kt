@@ -288,7 +288,8 @@ internal fun ParentElement.shadeOnceScrolled(scrolled: () -> Float) {
     }
 }
 
-private const val SHADE_COMES = 16f
+/** How far a page is scrolled until what keeps its words apart from the bar over them is there whole. */
+internal const val SHADE_COMES = 16f
 
 /**
  * A stand-in for a picture that is not there, an app's icon above all: a diagonal blend of two
