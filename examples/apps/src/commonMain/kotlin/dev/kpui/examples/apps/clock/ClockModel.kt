@@ -12,9 +12,13 @@ import dev.kpui.RecordedNotifications
 import dev.kpui.SettingsStore
 import dev.kpui.Nav
 import dev.kpui.StateSaver
+import dev.kpui.examples.platform.name
 import kotlinx.coroutines.Job
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.utcZone
+import dev.kpui.examples.platform.zoneNames
 import kotlinx.coroutines.delay
-import java.util.TimeZone
 
 /** The clock app's pages, as the bar at its bottom switches them. */
 enum class ClockTab { Alarms, World, Stopwatch, Timer }
@@ -52,7 +56,7 @@ interface ClockTime {
     fun now(): Long
 
     /** The zone the phone's clock shows. */
-    val zone: TimeZone
+    val zone: Zone
 
     /** Whether times read "19:02" rather than "7:02 PM". */
     val is24Hour: Boolean
@@ -61,7 +65,7 @@ interface ClockTime {
 /** A [ClockTime] that stands where it is put: the tests and the desktop's pictures. */
 class SetClockTime(
     var millis: Long,
-    override val zone: TimeZone = TimeZone.getTimeZone("UTC"),
+    override val zone: Zone = utcZone,
     override val is24Hour: Boolean = true,
 ) : ClockTime {
     override fun now(): Long = millis
@@ -137,7 +141,7 @@ class RecordedClockPlatform : ClockPlatform {
  */
 class ClockModel(
     private val settings: SettingsStore = SettingsStore.inMemory(),
-    val time: ClockTime = SetClockTime(System.currentTimeMillis()),
+    val time: ClockTime = SetClockTime(systemClock.now()),
     private val platform: ClockPlatform = RecordedClockPlatform(),
     private val notifications: NotificationHost = RecordedNotifications(),
 ) : Entity() {
@@ -415,7 +419,7 @@ class ClockModel(
      * Whether there was one.
      */
     private fun noteMissed(): Boolean {
-        val zone = time.zone.id
+        val zone = time.zone.name
         var found = false
         // In another zone the same hours are other moments: an alarm for tomorrow at 7:00 would seem to have been
         // due this morning, before the phone came here.
@@ -701,7 +705,7 @@ class ClockModel(
     // -----------------------------------------------------------------------------------------
 
     /** The cities of the world clock, as time zone ids ("Asia/Tokyo"). */
-    var cities: List<String> by state(settings.lines(CITIES).filter { TimeZone.getAvailableIDs().contains(it) })
+    var cities: List<String> by state(zoneNames.toSet().let { known -> settings.lines(CITIES).filter { it in known } })
         private set
 
     /** What is typed into the city search. */
@@ -1026,7 +1030,7 @@ class ClockModel(
 
         /** The time zones that name a city ("Europe/Vienna"), by the city's name. */
         val allCities: List<String> by lazy {
-            TimeZone.getAvailableIDs()
+            zoneNames
                 .filter { id -> id.count { it == '/' } >= 1 && REGIONS.any { id.startsWith("$it/") } }
                 .distinctBy { cityName(it) }
                 .sortedBy { cityName(it) }
