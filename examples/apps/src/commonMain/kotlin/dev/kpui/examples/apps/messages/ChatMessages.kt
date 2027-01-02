@@ -149,6 +149,7 @@ class ChatMessages(
                 continue
             }
             val unread = conversation.unread + captured.count { !it.read && !it.own }
+            // A captured message this close to the thread's own time is its latest.
             // The phone's thread moves on with a chat that kpui did not see: then it stays
             // without its last words, as before.
             out += if (last.at + LATER_MILLIS >= conversation.at) {
@@ -393,9 +394,6 @@ class ChatMessages(
     private companion object {
         /** How far apart an SMS of the phone's messages and its copy from a notification may lie. */
         const val COPY_WINDOW_MILLIS = 3 * 60_000L
-
-        /** A captured message this close to the thread's own time is its latest. */
-        const val LATER_MILLIS = 60_000L
     }
 }
 

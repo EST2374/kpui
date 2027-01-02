@@ -163,7 +163,8 @@ tasks.register("verifyLinuxArm64") {
     dependsOn(":examples:editor:native:linkDebugExecutableLinuxArm64")
     dependsOn(":examples:shell:linkDebugExecutableLinuxArm64")
     // The apps without a JVM: what they need of the system, tried there, and their programs.
-    dependsOn(":examples:platform:linuxArm64Test", ":examples:apps-native:linkNotesDebugExecutableLinuxArm64", ":examples:apps-native:linkWeatherDebugExecutableLinuxArm64")
+    dependsOn(":examples:platform:linuxArm64Test", ":examples:apps:linuxArm64Test")
+    for (app in listOf("Calculator", "Clock", "Notes", "Weather")) dependsOn(":examples:apps-native:link${app}DebugExecutableLinuxArm64")
     dependsOn(":kpui-components:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")
@@ -238,8 +239,9 @@ tasks.register("verify") {
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
     dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
-    // browser, and its stand-in for Java's decimals against what the JVM gives.
-    dependsOn(":examples:isle-web:wasmJsBrowserTest")
+    // browser, with its stand-ins for Java's classes; and the decimals and zones of examples/platform,
+    // which are in Kotlin there, against what the JVM gives.
+    dependsOn(":examples:isle-web:wasmJsBrowserTest", ":examples:platform:wasmJsBrowserTest")
     // The messenger as a page (MESSENGER-ROADMAP C14): the chat and its Matrix side compiled for the
     // browser, and the page's own store, sign-in and pictures.
     dependsOn(":examples:messenger-web:wasmJsBrowserTest")

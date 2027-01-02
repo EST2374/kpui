@@ -659,7 +659,9 @@ class SdlWindow internal constructor(
                 val modifiers = modifiers(event.key.mod.toUInt())
                 // The key's name leaves its modifiers out; asked with them, SDL says what it types.
                 val typed = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false)
-                window.keyDown(key, modifiers, event.key.repeat, typedBy(typed, modifiers))
+                // The number pad has codes of its own there; the event's says what NumLock makes of it.
+                val typedOrNamed = if (typed and SDLK_SCANCODE_MASK != 0u) event.key.key else typed
+                window.keyDown(key, modifiers, event.key.repeat, typedBy(typedOrNamed, modifiers))
             }
             SDL_EVENT_KEY_UP -> {
                 val key = keyName(event.key.key) ?: return tellModifiers(event.key)
