@@ -127,20 +127,49 @@ interface WindowHost {
 
 /**
  * Identity of an element across frames: the chain of keys from the root down to the element.
- * A key is the value passed to `id(...)`, or the element's position among its siblings.
+ * A key is the value passed to `id(...)`, or the element's position among its siblings. One given
+ * with [Div.movableId] counts from the view the element is in, whatever containers are between.
  */
-class ElementId internal constructor(val parent: ElementId?, val key: Any) {
-    private val hash: Int = (parent?.hash ?: 17) * 31 + key.hashCode()
+class ElementId internal constructor(val parent: ElementId?, val key: Any, internal val moves: Boolean = false) {
+    // What the identity counts from: the element around it, or for one that moves the view it is in.
+    private val home: ElementId? = if (moves) viewAround(parent) else parent
+
+    /** Whether it or an element around it moves: then an equal id can stand for another place. */
+    internal val isInMoving: Boolean = moves || parent?.isInMoving == true
+
+    private val hash: Int = (home?.hash ?: 17) * 31 + key.hashCode() + (if (moves) 1 else 0)
 
     override fun hashCode(): Int = hash
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ElementId || other.hash != hash) return false
-        return key == other.key && parent == other.parent
+        return moves == other.moves && key == other.key && home == other.home
+    }
+
+    /** Whether the equal [other] has the same elements around it: not when one of them moved in between. */
+    internal fun isPlacedAs(other: ElementId): Boolean {
+        if (!isInMoving) return true
+        var a: ElementId? = this
+        var b: ElementId? = other
+        while (a !== b) {
+            if (a == null || b == null || a.key != b.key) return false
+            a = a.parent
+            b = b.parent
+        }
+        return true
     }
 
     override fun toString(): String = (parent?.toString()?.plus("/") ?: "") + key
+
+    internal companion object {
+        /** The view whose tree [id] is in. */
+        fun viewAround(id: ElementId?): ElementId? {
+            var around = id
+            while (around != null && around.key !is View) around = around.parent
+            return around
+        }
+    }
 }
 
 /** State that survives while an element with the same [ElementId] keeps being rendered. */
@@ -185,6 +214,9 @@ class ElementState internal constructor() {
      * elements are not visited, and their state lives on without being asked for.
      */
     internal var owner: Any? = null
+
+    /** The id it was last asked for with, which knows the elements around it now if one of them moved. */
+    internal var id: ElementId? = null
 
     /**
      * Free-form storage for custom elements and components. A change that should show needs
@@ -1300,11 +1332,13 @@ class Window(private val host: WindowHost, private val root: View) {
     }
 
     private fun appendPath(out: StringBuilder, id: ElementId): Boolean {
-        val parent = id.parent
+        // One that moves is found again wherever in its view it is by then.
+        val parent = if (id.moves) ElementId.viewAround(id.parent) else id.parent
         if (parent != null) {
             if (!appendPath(out, parent)) return false
             out.append('/')
         }
+        if (id.moves) out.append('m')
         when (val key = id.key) {
             is String -> {
                 out.append('s')
@@ -1569,6 +1603,9 @@ class Window(private val host: WindowHost, private val root: View) {
 
     fun pushId(key: Any): ElementId = ElementId(currentId, key).also { currentId = it }
 
+    /** [pushId] for an element that keeps its identity wherever in its view it is ([Div.movableId]). */
+    internal fun pushMovingId(key: Any): ElementId = ElementId(currentId, key, moves = true).also { currentId = it }
+
     /** A kept [container] got another node than [old] at [index]; layout checks whether it fits. */
     internal fun nodeReplaced(container: LayoutNode, index: Int, old: LayoutNode) {
         replacedNodes.add(container, index, old)
@@ -1649,6 +1686,7 @@ class Window(private val host: WindowHost, private val root: View) {
             if (savedElements != null) adoptSaved(id, state)
         }
         state.lastFrame = frame
+        state.id = id
         val view = currentView
         if (view != null) state.owner = view
         return state
@@ -2305,6 +2343,8 @@ class Window(private val host: WindowHost, private val root: View) {
         if (cache.window !== this || !sameId(cache.parentId, currentId)) {
             // The view is shown a second time, here or in another window.
             cache = viewCaches[ElementId(currentId, view)] ?: return renders("it is new here")
+            // Its elements know what was around them, for keys and focus to go outwards.
+            if (!sameId(cache.parentId, currentId)) return renders("it moved with an element around it")
         }
         // Used in this frame already: the view is shown twice under the same element. The two
         // share an id but need elements and layout nodes of their own, so the second one renders.
@@ -2419,6 +2459,7 @@ class Window(private val host: WindowHost, private val root: View) {
     private fun sameId(kept: ElementId?, current: ElementId?): Boolean {
         if (kept === current || (kept === matchedKept && current === matchedCurrent)) return true
         if (kept != current) return false
+        if (kept != null && current != null && !kept.isPlacedAs(current)) return false
         matchedKept = kept
         matchedCurrent = current
         return true
@@ -2960,7 +3001,7 @@ class Window(private val host: WindowHost, private val root: View) {
             val entry = entries.next()
             val state = entry.value
             if (isInUse(state)) continue
-            if (statesHolders > 0 && heldInside(entry.key)) {
+            if (statesHolders > 0 && heldInside(state.id ?: entry.key)) {
                 // Only the state waits there, not the view whose elements used it last: that
                 // one was dropped with all its elements, and a state that named it would keep
                 // them for as long as the hidden element lives (a launcher's closed drawer kept
@@ -3070,6 +3111,8 @@ class Window(private val host: WindowHost, private val root: View) {
         }
         val index = hitboxes.indexOf(id)
         if (index >= 0 && !hitboxes.isInert(index)) {
+            // An equal id, but one that knows the elements around it now, if it moved.
+            if (id.isInMoving) focused = hitboxes.ids[index]
             focusedHandle = hitboxes.elements[index]?.focusHandle
             return
         }

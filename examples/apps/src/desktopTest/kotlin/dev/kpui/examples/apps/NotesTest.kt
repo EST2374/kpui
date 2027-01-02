@@ -117,7 +117,7 @@ class NotesTest {
         assertTrue(window.window.scroll(195f, 400f, 0f, 5000f), "the list scrolls")
         window.renderFrame()
         val last = window.boundsOf("note-${model.otherNotes.last().name}")
-        val button = window.boundsOf("new-note")
+        val button = window.boundsOf("list.new")
         assertTrue(last.bottom <= button.y, "the last card ($last) ends above the button ($button)")
         java.io.File("build/notes").mkdirs()
         window.screenshot(java.io.File("build/notes/list-end.png"))
@@ -148,7 +148,7 @@ class NotesTest {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
         assertTrue(window.shows("No notes yet."))
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         // The body has the focus at once: typing writes the note.
         window.window.textInput("Call the plumber")
@@ -161,7 +161,7 @@ class NotesTest {
         window.click("note-title")
         window.window.textInput("Flat")
         // Back saves at once, without waiting.
-        window.click("note-back")
+        window.click("note.back")
         assertEquals("# Flat\n\nCall the plumber", store.on(Shelf.Notes).values.single().text)
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Flat"))
@@ -172,14 +172,14 @@ class NotesTest {
     @Test
     fun theLineBeingWrittenStaysAboveTheInsertButton() {
         val (window, _) = open(MemoryNoteStore(), SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         // Enough lines that the page scrolls with the caret.
         window.window.textInput((1..40).joinToString("\n") { "Line $it with words up to the right edge" })
         window.advance(100)
         window.renderPng()
         val caret = window.window.imeCursorRect!!
-        val fab = window.boundsOf("insert")
+        val fab = window.boundsOf("note.insert")
         assertTrue(caret.y + caret.height <= fab.y, "the caret ($caret) is above the button ($fab)")
     }
 
@@ -189,25 +189,25 @@ class NotesTest {
             SystemAppearance.safeArea = Edges(24f, 48f, 0f, 0f)
             val (window, _) = open(width = 868, height = 411)
             window.renderPng()
-            assertTrue(window.find { it.key == "new-note" && it.bounds.height > 0f }.isNotEmpty())
+            assertTrue(window.find { it.key == "list.new" && it.bounds.height > 0f }.isNotEmpty())
             window.click("note-search")
             SystemAppearance.safeArea = Edges(24f, 48f, 240f, 0f)
             SystemAppearance.keyboardHeight = 240f
             window.renderPng()
-            assertFalse(window.find { it.key == "new-note" && it.bounds.height > 0f }.isNotEmpty(), "nothing lies on the search field")
+            assertFalse(window.find { it.key == "list.new" && it.bounds.height > 0f }.isNotEmpty(), "nothing lies on the search field")
             SystemAppearance.safeArea = Edges(24f, 48f, 0f, 0f)
             SystemAppearance.keyboardHeight = 0f
             window.renderPng()
-            window.click("new-note")
+            window.click("list.new")
             window.advance(Nav.SLIDE_MILLIS.toLong())
             window.window.textInput("Line one\nLine two\nLine three")
             SystemAppearance.safeArea = Edges(24f, 48f, 240f, 0f)
             SystemAppearance.keyboardHeight = 240f
             window.renderPng()
-            val insert = window.boundsOf("insert")
-            assertTrue(window.find { it.key == "note-menu" && it.isVisible }.isEmpty(), "the header makes room for the lines")
+            val insert = window.boundsOf("note.insert")
+            assertTrue(window.find { it.key == "note.menu" && it.isVisible }.isEmpty(), "the header makes room for the lines")
             assertTrue(insert.y >= window.boundsOf("note-page").bottom, "the button ($insert) is in the bar")
-            window.click("insert")
+            window.click("note.insert")
             window.renderPng()
             assertTrue(window.shows("Components"))
         } finally {
@@ -220,7 +220,7 @@ class NotesTest {
     fun aNewNoteLeftEmptyIsNotKept() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("x")
         window.window.keyDown(Keys.Backspace)
@@ -236,9 +236,9 @@ class NotesTest {
     fun enterInAChecklistItemStartsTheNextAndTicksAreSaved() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("add-item")
+        window.click("note.checklist")
         window.renderFrame()
         // The empty line of the new note became the item, and it has the focus.
         window.window.textInput("Milk")
@@ -280,7 +280,7 @@ class NotesTest {
         assertEquals(written, draft.body())
         assertFalse(window.shows("Item removed"))
         // Every ticked item at once, and the note is saved as it is again.
-        window.click("note-menu")
+        window.click("note.menu")
         window.renderFrame()
         window.clickText("Remove ticked items")
         window.renderFrame()
@@ -329,7 +329,7 @@ class NotesTest {
         val (window, model) = open(store, settings)
         window.click("note-door-code.md")
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("note-menu")
+        window.click("note.menu")
         window.renderFrame()
         // At once: the trash keeps it, and the line at the foot puts it back.
         window.clickText("Move to trash")
@@ -359,7 +359,7 @@ class NotesTest {
         val (window, model) = open(store)
         // A note longer than thirty days in the trash is gone when the app starts.
         assertFalse("ancient.md" in store.on(Shelf.Trash))
-        window.click("open-trash")
+        window.click("list.trash")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Old list"))
         assertTrue(window.shows("25 days left"))
@@ -391,8 +391,8 @@ class NotesTest {
         assertFalse(window.shows("Pinned"))
         window.click("note-soup.md")
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("pin")
-        window.click("note-back")
+        window.click("note.pin")
+        window.click("note.back")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals("soup.md", settings["pinned"])
         assertEquals(listOf("soup.md"), model.pinnedNotes.map { it.name })
@@ -453,7 +453,7 @@ class NotesTest {
         // Kept at once, before anything is typed.
         assertEquals("# Recipe from Clara\n\nLentils, cumin, lemon.", store.on(Shelf.Notes).values.single().text)
         assertEquals(listOf<NotesScreen>(NotesScreen.List, NotesScreen.Open("$now.md")), model.nav.stack)
-        window.click("share")
+        window.click("note.share")
         assertEquals(listOf("Recipe from Clara" to "Recipe from Clara\n\nLentils, cumin, lemon."), shared)
     }
 
@@ -462,8 +462,8 @@ class NotesTest {
         val (window, _) = open()
         window.click("note-door-code.md")
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        assertTrue(window.window.find { it.key == "pin" }.isNotEmpty())
-        assertTrue(window.window.find { it.key == "share" }.isEmpty())
+        assertTrue(window.window.find { it.key == "note.pin" }.isNotEmpty())
+        assertTrue(window.window.find { it.key == "note.share" }.isEmpty())
     }
 
     @Test
@@ -601,7 +601,7 @@ class NotesTest {
         val (window, model) = open(store, settings)
         model.open(model.notes.first { it.name == "talk.md" })
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("read-note")
+        window.click("note.mode")
         window.renderFrame()
         // Formatted: no marks, the table's cells, the link's text, the callout as a card.
         assertTrue(window.shows("Why compost"))
@@ -625,7 +625,7 @@ class NotesTest {
         window.click("md-tick-$line")
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertTrue("- [x] Mix in the `brown` layer each week" in store.on(Shelf.Notes).getValue("talk.md").text)
-        window.click("edit-note")
+        window.click("note.mode")
         window.renderFrame()
         assertEquals("false", settings["reading"])
         assertTrue(window.find { it.key == "note-title" }.isNotEmpty())
@@ -634,11 +634,11 @@ class NotesTest {
     @Test
     fun theInsertButtonUnfoldsIntoMarkdownAndComponents() {
         val (window, model) = open(MemoryNoteStore(), SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("Menus")
         window.renderFrame()
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-markdown")
         window.renderFrame()
@@ -650,7 +650,7 @@ class NotesTest {
         window.renderFrame()
         assertTrue(model.draft!!.body().contains("### Subheading"))
 
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -660,7 +660,7 @@ class NotesTest {
         window.renderFrame()
         assertTrue(model.draft!!.body().contains("> [!TIP]"))
 
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -673,11 +673,11 @@ class NotesTest {
     fun insertAddsMarkdownAfterTheText() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
         window.renderFrame()
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -691,10 +691,10 @@ class NotesTest {
     fun aToggleListFoldsItsChildrenAway() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         // "Components" adds the pattern: an item with a deeper one under it.
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -702,7 +702,7 @@ class NotesTest {
         window.advance(NotesModel.SAVE_DELAY_MILLIS)
         assertEquals("- Toggle\n  - Hidden until it opens", store.on(Shelf.Notes).values.single().text)
         // The reading view folds the deeper item away, and shows it again.
-        window.click("read-note")
+        window.click("note.mode")
         window.renderFrame()
         assertTrue(window.shows("Hidden until it opens"))
         window.click("md-tg-0")
@@ -718,11 +718,11 @@ class NotesTest {
     fun aCellKeepsWhatIsTypedKeyByKey() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
         window.renderFrame()
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -744,18 +744,18 @@ class NotesTest {
     fun aTableInsertedAfterATableStaysATableOfItsOwn() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
         window.renderFrame()
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
         window.clickText("Table")
         window.renderFrame()
         // The first table has the focus: a second one goes after it.
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -771,11 +771,11 @@ class NotesTest {
     fun aTableIsEditedAsAGridOfCells() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("Prices")
         window.renderFrame()
-        window.click("insert")
+        window.click("note.insert")
         window.renderFrame()
         window.click("insert-components")
         window.renderFrame()
@@ -846,7 +846,7 @@ class NotesTest {
         })
         model.open(model.notes.first { it.name == "talk.md" })
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("note-menu")
+        window.click("note.menu")
         window.advance(0)
         window.click("present")
         window.advance(Nav.SLIDE_MILLIS.toLong())
@@ -891,7 +891,7 @@ class NotesTest {
         val (window, model) = open(store, settings)
         window.click("note-shopping.md")
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("note-menu")
+        window.click("note.menu")
         window.renderFrame()
         window.click("color-Amber")
         window.renderFrame()
@@ -973,7 +973,7 @@ class NotesTest {
     fun enterContinuesAListInATextBlockAndAnEmptyEntryLeavesIt() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         // The body's text block has the focus; a list written into it goes on with Enter.
         window.window.textInput("- Milk")
@@ -996,7 +996,7 @@ class NotesTest {
     fun enterCountsANumberedListOnAndBreaksPlainlyAtALinesStart() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        window.click("new-note")
+        window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.window.textInput("1. First")
         window.window.keyDown(Keys.Enter)
@@ -1069,7 +1069,7 @@ class NotesTest {
     }
 
     private fun HeadlessWindow.export() {
-        click("list-menu")
+        click("list.menu")
         renderFrame()
         click("menu-export")
         renderFrame()
@@ -1210,7 +1210,7 @@ class NotesTest {
         val (window, model) = open(platform = platform)
         model.open(model.notes.first { it.name == "soup.md" })
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        window.click("note-menu")
+        window.click("note.menu")
         window.advance(0)
         window.renderFrame()
         java.io.File("build/notes").mkdirs()
@@ -1226,7 +1226,7 @@ class NotesTest {
         // In the reading view too, and a second time into the same file.
         model.readMode(true)
         window.advance(NotesModel.EXPORT_MESSAGE_MILLIS)
-        window.click("note-menu")
+        window.click("note.menu")
         window.advance(0)
         window.click("note-export")
         window.advance(0)

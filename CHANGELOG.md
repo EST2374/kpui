@@ -41,6 +41,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-web`: `BrowserStorage.keepSecrets(app)` gives a page a place for `Kpui.secrets`,
   `BrowserSecrets`: each value encrypted under a WebCrypto key that the browser hands out to no
   script, key and values in the site's IndexedDB. For pages that serve no scripts but their own.
+- `kpui-core`: `movableId(key)` gives an element an identity in its whole view instead of among its
+  siblings. Put into another container it is still the same element: its scroll position, caret and
+  focus go along, and those of everything in it.
 - `kpui-core` (desktop): a window's first picture comes sooner. `application` begins to load Skia, the
   system's fonts and the shaper on a thread of its own while AWT starts, and a font family is asked
   of the font manager once, not once for each weight of each text: on a desktop with two thousand

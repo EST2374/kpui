@@ -148,11 +148,11 @@ class PiecesTest {
     fun theButtonOfANoteIsWhereThatOfTheListIs() {
         val model = NotesModel()
         val window = open(start = model::start) { NotesView(model) }
-        val inList = window.boundsOf("new-note")
+        val inList = window.boundsOf("list.new")
         model.open(model.notes.first { it.name == "trip.md" })
         window.advance(600)
         window.renderPng()
-        val inNote = window.boundsOf("insert")
+        val inNote = window.boundsOf("note.insert")
         assertEquals(60f to 60f, inList.width to inList.height)
         assertEquals(inList.width to inList.height, inNote.width to inNote.height)
         assertEquals(inList.right, inNote.right, "as far from the side")

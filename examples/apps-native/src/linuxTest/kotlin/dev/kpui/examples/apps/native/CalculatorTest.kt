@@ -25,15 +25,15 @@ class CalculatorTest {
             val model = CalculatorModel()
             val host = HeadlessWindow(400, 720, scale = 2f) { CalculatorView(model, calculatorThemes(mode), NumberSymbols.English) }
             host.settle()
-            for (key in listOf("key-0", "key-point", "key-1", "key-plus", "key-0", "key-point", "key-2")) host.click(key)
+            for (key in listOf("keypad.digit.0", "keypad.point", "keypad.digit.1", "keypad.plus", "keypad.digit.0", "keypad.point", "keypad.digit.2")) host.click(key)
             host.settle()
             assertTrue(host.shows("0.1+0.2"))
             // Exact, where a double gives 0.30000000000000004.
             assertTrue(host.shows("0.3"))
-            host.click("key-equals")
+            host.click("keypad.equals")
             host.settle()
             assertEquals("0.3", model.expression)
-            for (key in listOf("key-times", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7")) host.click(key)
+            for (key in listOf("keypad.times", "keypad.digit.1", "keypad.digit.2", "keypad.digit.3", "keypad.digit.4", "keypad.digit.5", "keypad.digit.6", "keypad.digit.7")) host.click(key)
             host.settle()
             assertTrue(host.shows("370,370.1"), "the preview of ${model.expression}")
             picture(host, name)
@@ -47,11 +47,11 @@ class CalculatorTest {
         val model = CalculatorModel()
         val host = HeadlessWindow(800, 390, scale = 2f) { CalculatorView(model, symbols = NumberSymbols(',', '.')) }
         host.settle()
-        for (key in listOf("key-sin", "key-3", "key-0")) host.click(key)
+        for (key in listOf("keypad.sin", "keypad.digit.3", "keypad.digit.0")) host.click(key)
         host.settle()
         assertTrue(host.shows("sin(30"), model.expression)
         picture(host, "calculator-wide")
-        host.click("key-equals")
+        host.click("keypad.equals")
         host.settle()
         // Radians unless the user chose degrees; the expression keeps a point whatever sign the display writes.
         assertEquals(if (model.degrees) "0.5" else "−0.988031624093", model.expression)
@@ -69,7 +69,7 @@ class CalculatorTest {
         // A manifest that is none is told of, and the skin before stays.
         val skins = calculatorSkins(SettingsStore.inMemory())
         val check = skins.tryOut(textOf("$place/pocket.json")!!)
-        assertTrue(!check.isClean && check.skin == null, check.issues.toString())
+        assertTrue(check.isRefused && check.skin.isDefault, check.issues.toString())
         skins.release()
         folder.delete("pocket.json")
         folder.delete("")

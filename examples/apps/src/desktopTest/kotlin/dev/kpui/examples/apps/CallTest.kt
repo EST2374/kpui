@@ -61,11 +61,11 @@ class CallTest {
         window.advance(0)
         assertTrue(window.shows("Anna Berg"))
         assertTrue(window.shows("Incoming call"))
-        window.click("call-answer")
+        window.click("call.accept")
         assertEquals(listOf("answer"), control.asked)
         // The screen waits for the network: still ringing until the platform reports otherwise.
         assertEquals(CallPhase.Ringing, model.phase)
-        window.click("call-decline")
+        window.click("call.decline")
         assertEquals(listOf("answer", "decline"), control.asked)
     }
 
@@ -84,17 +84,17 @@ class CallTest {
         // Android, from when the call was answered, or it would stand at 0:00 throughout.
         assertEquals("Ongoing call", model.notice)
         assertEquals(now - 65_000, model.connectedAt)
-        window.click("call-mute")
+        window.click("call.mute")
         assertTrue(model.muted, "mute shows at once")
-        window.click("call-speaker")
-        window.click("call-hold")
-        window.click("call-hang-up")
+        window.click("call.audio")
+        window.click("call.hold")
+        window.click("call.end")
         assertEquals(listOf("mute on", "route Speaker", "hold on", "hang up"), control.asked)
         model.show(control, "+43 650 1234567", null, CallPhase.Holding, connectedAt = now - 65_000)
         window.advance(0)
         assertTrue(window.shows("On hold · 1:05"))
         assertEquals("On hold", model.notice)
-        window.click("call-hold")
+        window.click("call.hold")
         assertEquals("hold off", control.asked.last())
     }
 
@@ -104,12 +104,12 @@ class CallTest {
         val control = SampleCallControl()
         model.show(control, "0800 100100", null, CallPhase.Active, connectedAt = now)
         window.advance(0)
-        window.click("call-keypad")
-        window.click("tone-1")
-        window.click("tone-#")
+        window.click("call.keypad")
+        window.click("call.tone.1")
+        window.click("call.tone.hash")
         assertEquals(listOf("tone 1", "tone #"), control.asked)
         assertTrue(window.shows("1#"))
-        window.click("call-keypad-close")
+        window.click("call.keypad-close")
         assertFalse(model.keypadOpen)
         // The next call starts with the buttons again and no tones.
         model.keypadOpen = true
@@ -138,9 +138,9 @@ class CallTest {
         model.showAudio(listOf(cable, AudioRoute.Speaker), cable)
         window.advance(0)
         assertFalse(model.choosesRoute, "two places are a switch, not a list")
-        window.click("call-speaker")
+        window.click("call.audio")
         assertTrue(model.speaker, "it shows at once")
-        window.click("call-speaker")
+        window.click("call.audio")
         assertEquals(listOf("route Speaker", "route Headphones"), control.asked)
         assertFalse(model.routesOpen)
     }
@@ -156,7 +156,7 @@ class CallTest {
         window.settle()
         assertTrue(window.shows("Galaxy Buds"), "the button says where the call is heard")
         assertFalse(window.shows("Hear the call on"))
-        window.click("call-speaker")
+        window.click("call.audio")
         window.settle()
         assertTrue(window.shows("Hear the call on"))
         // A device without a name is still one to choose.
@@ -167,7 +167,7 @@ class CallTest {
         assertFalse(model.routesOpen, "choosing closes the list")
         assertEquals(AudioRoute.Earpiece, model.route)
         // The one it is on already asks the phone nothing.
-        window.click("call-speaker")
+        window.click("call.audio")
         window.settle()
         window.clickText("Phone", within = "call-routes")
         window.settle()
@@ -178,7 +178,7 @@ class CallTest {
         window.settle()
         assertFalse(model.routesOpen)
         assertTrue(window.shows("Speaker"))
-        window.click("call-speaker")
+        window.click("call.audio")
         assertEquals("route Speaker", control.asked.last())
     }
 
@@ -187,7 +187,7 @@ class CallTest {
         val (window, model) = open()
         model.show(SampleCallControl(), "0650 1234567", null, CallPhase.Active, connectedAt = now)
         window.advance(0)
-        window.click("call-speaker")
+        window.click("call.audio")
         assertTrue(model.speaker)
         // The phone refused, and says where the call is.
         model.showAudio(listOf(AudioRoute.Earpiece, AudioRoute.Speaker), AudioRoute.Earpiece)
@@ -204,7 +204,7 @@ class CallTest {
         assertTrue(window.shows("Second call"))
         assertTrue(window.shows("Answering puts Anna Berg on hold"))
         assertTrue(window.shows("Call goes on"))
-        window.click("call-answer")
+        window.click("call.accept")
         assertEquals(listOf("answer"), ben.asked)
         // A call the phone cannot hold gets no such promise.
         model.show(ben, "0660 7654321", "Ben Huber", CallPhase.Ringing, others = listOf(CallParty(anna, "112", null, holds = false)))
@@ -228,20 +228,20 @@ class CallTest {
         window.advance(0)
         assertTrue(window.shows("Anna Berg"))
         assertTrue(window.shows("On hold"))
-        assertTrue(window.has("call-swap"))
-        assertFalse(window.has("call-hold"), "with two calls, hold is swap")
-        window.click("call-swap")
+        assertTrue(window.has("call.swap"))
+        assertFalse(window.has("call.hold"), "with two calls, hold is swap")
+        window.click("call.swap")
         window.click("call-other-0")
         assertEquals(listOf("hold off", "hold off"), anna.asked, "taking the held one up; the phone holds the other")
         window.click("call-other-0-end")
         assertEquals("hang up", anna.asked.last())
         assertEquals(emptyList(), ben.asked)
-        window.click("call-hang-up")
+        window.click("call.end")
         assertEquals(listOf("hang up"), ben.asked)
         // The phone tells that one is left: hold is back.
         model.show(anna, "0650 1234567", "Anna Berg", CallPhase.Holding, connectedAt = now)
         window.advance(0)
-        assertTrue(window.has("call-hold"))
+        assertTrue(window.has("call.hold"))
         assertFalse(window.has("call-parties"))
     }
 
@@ -255,8 +255,8 @@ class CallTest {
             others = listOf(CallParty(anna, "0650 1234567", "Anna Berg", CallPhase.Holding)), canMerge = true,
         )
         window.advance(0)
-        assertFalse(window.has("call-add"), "what joins the two is where one more call was")
-        window.click("call-merge")
+        assertFalse(window.has("call.add"), "what joins the two is where one more call was")
+        window.click("call.merge")
         assertEquals(listOf("merge"), ben.asked)
         val both = SampleCallControl()
         model.show(
@@ -270,11 +270,11 @@ class CallTest {
         assertTrue(window.shows("0660 7654321"))
         // Both of them whole, above the buttons: the page makes room, as for a small phone.
         val second = window.find { it.text == "0660 7654321" }.single().bounds
-        assertTrue(second.bottom + 8f <= window.boundsOf("call-mute").y, "the second row is cut off: $second")
+        assertTrue(second.bottom + 8f <= window.boundsOf("call.mute").y, "the second row is cut off: $second")
         window.click("call-person-0-end")
         assertEquals("hang up", anna.asked.last())
         assertFalse(window.has("call-person-1-end"), "whom the network does not let go alone has no button")
-        window.click("call-hang-up")
+        window.click("call.end")
         assertEquals(listOf("hang up"), both.asked)
     }
 
@@ -286,10 +286,11 @@ class CallTest {
         window.advance(0)
         // In its place, pale, and without effect.
         assertTrue(window.shows("Add call"))
-        assertFalse(window.has("call-add"))
+        window.click("call.add")
+        assertEquals(emptyList(), control.asked)
         model.show(control, "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = now, canAdd = true)
         window.advance(0)
-        window.click("call-add")
+        window.click("call.add")
         assertEquals(listOf("add call"), control.asked)
     }
 

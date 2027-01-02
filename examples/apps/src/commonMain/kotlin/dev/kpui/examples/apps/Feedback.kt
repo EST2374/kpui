@@ -255,7 +255,8 @@ class FeedbackButton(
     private val way: FeedbackWay get() = if (mailInstead) FeedbackWay.Mail else Feedback.way
 
     override fun render(): Element = div {
-        flexNone()
+        // The form hangs here, and a skin writes the signs of the bar around it in a size of their own.
+        flexNone(); textSize(theme.metrics.fontSize)
         div {
             id("feedback"); size(40.px); roundedFull(); row(); center(); cursorPointer()
             asButton("Send feedback")
@@ -443,7 +444,7 @@ class FeedbackButton(
         FeedbackKind.Other -> "What would you like to tell us?"
     }
 
-    private companion object {
+    internal companion object {
         /** A speech bubble with a line in it. */
         const val FeedbackIcon = "M4 6h16v11H9l-5 4zM8 10.5h8M8 13.5h5"
     }

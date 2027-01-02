@@ -120,13 +120,13 @@ class OwnRoomTest {
         // Half of a split screen: higher than wide as a window, wider than high between the bars.
         bars(28f, 0f, 48f, 0f)
         var window = show(400, 440) { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
-        assertTrue(window.find { it.key == "scientific" }.isEmpty(), "the scientific keys are there already")
+        assertTrue(window.find { it.key == "tools.scientific" }.isEmpty(), "the scientific keys are there already")
         window.dispose()
         // A phone held upright stays so while the feedback form is typed in.
         SystemAppearance.safeArea = Edges(28f, 0f, 300f, 0f)
         SystemAppearance.keyboardHeight = 300f
         window = show(360, 640) { CalculatorView(CalculatorModel(), symbols = NumberSymbols.English) }
-        assertTrue(window.find { it.key == "scientific" }.isNotEmpty())
+        assertTrue(window.find { it.key == "tools.scientific" }.isNotEmpty())
     }
 
     /** What a parent ticks in the kids mode lies beside the camera and the system's buttons, not under them. */

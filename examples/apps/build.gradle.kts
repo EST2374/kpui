@@ -62,6 +62,7 @@ kotlin {
             kotlin.exclude(stayedFolders.map { "$appsFolder/$it/**" })
             dependencies {
                 api(project(":kpui-components"))
+                api(project(":kpui-skin"))
                 api(project(":examples:platform"))
             }
         }

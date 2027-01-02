@@ -21,6 +21,7 @@ on:
       - "docs/api/**"
       - "kpui-core/src/*Main/**"
       - "kpui-components/src/*Main/**"
+      - "kpui-skin/src/*Main/**"
       - "kpui-gpu/src/*Main/**"
       - "kpui-wgpu/src/main/**"
       - "kpui-web/**"

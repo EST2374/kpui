@@ -12,6 +12,7 @@ import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.GalleryTab
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.examples.apps.phone.PhoneContract
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
@@ -140,7 +141,7 @@ class NavigationFrameTest {
             assertEquals(size == 1100 to 720, window.has("contact-search"), "$size")
             window.press("tab-keypad")
             assertEquals(PhoneTab.Keypad, model.tab)
-            for (key in "123456789*0#") assertTrue(window.boundsOf("key-$key").let { it.bottom <= size.second && it.right <= size.first }, "$size: $key")
+            for (key in PhoneContract.keys.map { it.slot.id }) assertTrue(window.boundsOf(key).let { it.bottom <= size.second && it.right <= size.first }, "$size: $key")
             model.release()
         }
         // The contacts of a computer are one page: there is nothing to switch.

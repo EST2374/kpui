@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps
 
 import dev.kpui.*
+import dev.kpui.skin.CurrentSkin
 import kotlin.math.pow
 
 /**
@@ -145,7 +146,9 @@ fun kpuiThemes(
  * enough to be recognised. It is what the apps' own surfaces are cut with, and so the one place
  * that gives all of them another shape when the user picked one ([AppLook.shape]).
  */
-fun <S : Styled> S.drop(radius: Float = 14f): S = corners(radius.px, AppLook.shape.corners)
+fun <S : Styled> S.drop(radius: Float = 14f): S =
+    // A skin brings the shape of everything along (docs/SKINS.md).
+    corners(radius.px, CurrentSkin.current?.takeIf { !it.skin.isDefault }?.theme?.metrics?.cornerStyle ?: AppLook.shape.corners)
 
 /**
  * The corners of what lies along the foot of the screen: cut like a button, in the shape the user
