@@ -42,7 +42,10 @@ sealed interface NotesScreen {
 
 /** What the notes app asks of the platform besides its files. */
 interface NotesPlatform {
-    /** Offers [text] to other apps, with [subject] where they take one (an e-mail's). */
+    /** Whether a note can be handed to other apps; where it cannot, nothing offers it. */
+    val canShare: Boolean get() = false
+
+    /** Offers [text] to other apps, with [subject] where they take one (an e-mail's), where that can be done ([canShare]). */
     fun share(subject: String, text: String) {}
 
     /** Opens [url], a link in a note, in the app that shows it: a web page or a mail address ([NotesModel.opens]). */
@@ -622,6 +625,9 @@ class NotesModel(
         savedText = text
         onLocalChange()
     }
+
+    /** Whether a note can be offered to other apps ([shareOpen]). */
+    val canShare: Boolean get() = platform.canShare
 
     /** Offers [note] to other apps as text. */
     fun share(note: Note) {

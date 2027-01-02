@@ -308,7 +308,8 @@ scroll. The trash, the account and the slides keep the app's arrangement, in the
 | `checklist` | `note.checklist`; `checklistWord` is the role of its word. Needed while the keyboard is open | `note` |
 | `edited` | `note.edited`, when the note was changed last | `note`, `reading` |
 
-`note.back` gives up its room where the list is beside the note. Two buttons have another icon at times:
+`note.back` gives up its room where the list is beside the note, and `note.share` where there is no other app to
+share with. Two buttons have another icon at times:
 `note.mode.write` while the note is read, `note.insert.open` while its choices are open.
 
 A note may have a colour, which its user gave it. It goes before whatever the skin has behind a card or the

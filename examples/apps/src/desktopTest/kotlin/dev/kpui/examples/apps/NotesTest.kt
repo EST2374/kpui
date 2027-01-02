@@ -147,7 +147,7 @@ class NotesTest {
     fun aNewNoteIsSavedAMomentAfterTyping() {
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory())
-        assertTrue(window.shows("No notes yet. Tap + to write one."))
+        assertTrue(window.shows("No notes yet."))
         window.click("list.new")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         // The body has the focus at once: typing writes the note.
@@ -229,7 +229,7 @@ class NotesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(store.on(Shelf.Notes).isEmpty())
         assertTrue(model.notes.isEmpty())
-        assertTrue(window.shows("No notes yet. Tap + to write one."))
+        assertTrue(window.shows("No notes yet."))
     }
 
     @Test
@@ -331,9 +331,8 @@ class NotesTest {
         window.advance(Nav.SLIDE_MILLIS.toLong())
         window.click("note.menu")
         window.renderFrame()
+        // At once: the trash keeps it, and the line at the foot puts it back.
         window.clickText("Move to trash")
-        window.renderFrame()
-        window.click("confirm-action")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(NotesScreen.List, model.nav.top)
         assertTrue(window.shows("Door code moved to trash"))
@@ -446,6 +445,7 @@ class NotesTest {
         val shared = ArrayList<Pair<String, String>>()
         val store = MemoryNoteStore()
         val (window, model) = open(store, SettingsStore.inMemory(), object : NotesPlatform {
+            override val canShare get() = true
             override fun share(subject: String, text: String) { shared += subject to text }
         })
         model.receive("Recipe from Clara", "Lentils, cumin, lemon.")
@@ -455,6 +455,15 @@ class NotesTest {
         assertEquals(listOf<NotesScreen>(NotesScreen.List, NotesScreen.Open("$now.md")), model.nav.stack)
         window.click("note.share")
         assertEquals(listOf("Recipe from Clara" to "Recipe from Clara\n\nLentils, cumin, lemon."), shared)
+    }
+
+    @Test
+    fun whereNothingTakesANoteNothingOffersToShareIt() {
+        val (window, _) = open()
+        window.click("note-door-code.md")
+        window.advance(Nav.SLIDE_MILLIS.toLong())
+        assertTrue(window.window.find { it.key == "note.pin" }.isNotEmpty())
+        assertTrue(window.window.find { it.key == "note.share" }.isEmpty())
     }
 
     @Test

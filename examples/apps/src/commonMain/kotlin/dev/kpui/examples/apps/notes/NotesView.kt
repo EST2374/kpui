@@ -1,6 +1,8 @@
 package dev.kpui.examples.apps.notes
 
 import dev.kpui.*
+import dev.kpui.examples.apps.emptyPage
+import dev.kpui.examples.apps.noMatch
 import dev.kpui.examples.apps.topNotices
 import dev.kpui.examples.apps.tickCorners
 import dev.kpui.examples.apps.FeedbackButton
@@ -10,6 +12,9 @@ import dev.kpui.examples.apps.nothingOpen
 import dev.kpui.examples.apps.pageWidth
 import dev.kpui.examples.apps.sideBySide
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
+import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.moving
@@ -18,10 +23,8 @@ import dev.kpui.examples.apps.notes.markdown.*
 import dev.kpui.skin.*
 
 /** The notes app's light and dark theme, starting in [mode]: the default apps' look and green. */
-fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode, snackbars = true)
+fun notesThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
-/** How high the bar over the trash is. */
-private const val TRASH_BAR = 64f
 
 /** What a note tinted [color] shows in this theme: its card, its page, its swatch. */
 internal fun tinted(theme: Theme, color: NoteColor): Color = when (color) {
@@ -139,6 +142,8 @@ class NotesView(
         // The glass and the button stand by the theme's height of a control.
         themed(theme.copy(metrics = theme.metrics.copy(controlHeight = (if (look.border == null) 44 else 41).px), palette = palette)) {
             flex1(); minW(0.px)
+            // As in every app: with words in it, back empties it before it goes anywhere else.
+            if (model.query.isNotEmpty()) onBack { model.query = "" }
             searchField(model.query, "Search notes", field = {
                 includeComposition(); id("note-search"); corners(look.radius.px, look.corners); textSize(look.size.px)
                 // With a ground and no edge of the skin's it may lie over the notes, and has the edge of what does.
@@ -153,9 +158,9 @@ class NotesView(
         val room = look.inset.top.px
         box.apply {
             val top = topNotices(room) {
-                sync?.apply { notice { mx(16.px); mb(8.px) } }
-                whatsNew { mx(16.px); mb(8.px) }
-                moving { mx(16.px); mb(8.px) }
+                sync?.apply { notice { mx(CARD_EDGE.px); mb(CARD_GAP.px) } }
+                whatsNew { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
+                moving { mx(CARD_EDGE.px); mb(CARD_GAP.px) }
             }
             notesList(top, look)
         }
@@ -177,13 +182,12 @@ class NotesView(
         when {
             !model.loaded -> div { flex1() }
             entries.isEmpty() -> div {
-                col(); flex1(); center(); px(32.px); pt(top)
-                val text = when {
-                    model.query.isNotBlank() -> "No note matches."
-                    model.unread != null -> "Your notes could not be read. They are not deleted."
-                    else -> "No notes yet. Tap + to write one."
+                pt(top)
+                when {
+                    model.query.isNotBlank() -> noMatch("note")
+                    model.unread != null -> emptyPage("Your notes could not be read.", "They are not deleted.", NoteIcons.Edit)
+                    else -> emptyPage("No notes yet.", "The + adds one.", NoteIcons.Edit)
                 }
-                text(text) { color(palette.textMuted); textCenter() }
             }
             else -> list(
                 count = entries.size,
@@ -193,11 +197,12 @@ class NotesView(
             ) { index ->
                 when (val entry = entries[index]) {
                     is Entry.Heading -> {
-                        px(24.px); pt(12.px); pb(4.px)
-                        text(entry.text) { written(lookOf("heading")) }
+                        // As the other apps' headings stand ([groupHeading]), in the skin's letters.
+                        px(24.px); pt(if (index == 0) 4.px else 20.px); pb(8.px)
+                        text(entry.text) { written(lookOf("heading")); role(Role.Heading) }
                     }
                     is Entry.Cards -> {
-                        row(); gap(10.px); px(16.px); py(5.px); itemsStart()
+                        row(); gap(CARD_GAP.px); px(CARD_EDGE.px); py((CARD_GAP / 2f).px); itemsStart()
                         for (note in entry.notes) noteCard(note)
                         repeat(columns - entry.notes.size) { div { flex1() } }
                     }
@@ -271,13 +276,13 @@ class NotesView(
     // -----------------------------------------------------------------------------------------
 
 
-    private fun Div.trashScreen() = underTop(height = TRASH_BAR.px, bar = { trashBar() }) { room -> trashList(room) }
+    private fun Div.trashScreen() = underTop(height = HEADER.px, bar = { trashBar() }) { room -> trashList(room) }
 
     private fun Div.trashBar() {
         val palette = theme.palette
         div {
-            row(); itemsCenter(); h(TRASH_BAR.px); px(12.px); flexNone(); gap(6.px)
-            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") { size(22.px) } }
+            row(); itemsCenter(); h(HEADER.px); px(12.px); flexNone(); gap(6.px)
+            topHeading(back = if (!sideBySide()) ({ iconButton("trash-back", AppIcons.Back, "Back") { model.back() } }) else null) { text("Trash") }
             if (model.trash.isNotEmpty()) topActions {
                 div {
                     id("empty-trash"); h(44.px); px(18.px); row(); center(); cursorPointer(); drop(20f)
@@ -302,10 +307,7 @@ class NotesView(
         val trash = model.trash
         if (trash.isEmpty()) {
             div { col(); flexNone(); pt(room); rule() }
-            div {
-                col(); flex1(); center()
-                text("The trash is empty.") { color(palette.textMuted) }
-            }
+            div { emptyPage("The trash is empty.", icon = NoteIcons.Trash) }
         } else {
             list(count = trash.size + 1, key = { if (it == 0) "rule" else "t-${trash[it - 1].name}" }, estimatedHeight = 110.px, block = { id("trash-list"); flex1(); pt(room); scrollPadding(top = room) }) { index ->
                 if (index == 0) {
@@ -313,7 +315,7 @@ class NotesView(
                     return@list
                 }
                 val note = trash[index - 1]
-                col(); gap(6.px); mx(16.px); my(5.px); p(14.px); drop(18f); bg(palette.surface)
+                col(); gap(6.px); mx(CARD_EDGE.px); my((CARD_GAP / 2f).px); p(14.px); drop(18f); bg(palette.surface)
                 val (title, body) = NoteText.split(note.text)
                 if (title.isNotEmpty()) text(title) { size(17.px); weight(FontWeight.Medium); ellipsis() }
                 NoteText.preview(body, 1).firstOrNull()?.let { line -> text(line.text) { size(14.px); color(palette.textMuted); ellipsis() } }
@@ -339,11 +341,7 @@ class NotesView(
     }
 
     /** When a note was changed, short: the time today, the day before. */
-    private fun shortWhen(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun shortWhen(millis: Long): String = model.dates.timeOrDate(millis)
 }
 
 /**
@@ -352,9 +350,6 @@ class NotesView(
  */
 class NoteEditorView(private val model: NotesModel, val draft: NoteDraft, private val look: SkinThemes) : View() {
     private var menuOpen by state(false)
-
-    // What a delete asks before it happens.
-    private var asking: Confirmation? by state(null)
 
     // Which toggle lists the reading view has folded; a change renders the note again.
     private val toggles = MdToggles { notify() }
@@ -365,7 +360,6 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft, privat
         // A note's colour tints its page, to read and to write; a plain one keeps the window's.
         val color = model.colorOf(draft.name)
         if (color != NoteColor.None) bg(tinted(theme, color))
-        confirmDialog(asking, onClose = { asking = null })
         // The note runs on under its bar and the status bar, in its own colour (docs/LOOK.md, "The top is the page's").
         val screen = if (draft.reading) reading else writing
         skinned(screen, look.worn, ground = if (color != NoteColor.None) tinted(theme, color) else null)
@@ -398,6 +392,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft, privat
         NotesContract.pin does { model.togglePin(draft.name) }
         NotesContract.pin isOnWhen { model.isPinned(draft.name) }
         NotesContract.share does { model.shareOpen() }
+        NotesContract.share isThereWhen { model.canShare }
         NotesContract.noteMenu does { menuOpen = !menuOpen }
         NotesContract.noteMenu holds { noteMenu() }
     }
@@ -443,7 +438,8 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft, privat
             }.id("note-export")
             item("Move to trash") {
                 menuOpen = false
-                asking = Confirmation("Move this note to the trash?", "Notes in the trash are deleted for good after ${NotesModel.TRASH_DAYS} days.", "Move to trash") { model.moveToTrash(draft.name) }
+                // Nothing asks before it: the list says so with an Undo, and the trash keeps it.
+                model.moveToTrash(draft.name)
             }
         }
     }
@@ -520,11 +516,7 @@ class NoteEditorView(private val model: NotesModel, val draft: NoteDraft, privat
 
     private fun tintOf(): Color? = model.colorOf(draft.name).takeIf { it != NoteColor.None }?.let { tinted(theme, it) }
 
-    private fun whenText(millis: Long): String {
-        val dates = model.dates
-        val day = dates.day(millis)
-        return if (day == dates.day(dates.now())) dates.time(millis) else dates.shortDate(day)
-    }
+    private fun whenText(millis: Long): String = model.dates.timeOrDate(millis)
 
     private fun Div.textBlock(block: NoteBlock) {
         val field = dev.kpui.textArea(block.text, { draft.edit(block.id, it) }) {
@@ -754,10 +746,10 @@ private fun ParentElement.tick(checked: Boolean, side: Float) = div {
     }
 }
 
-/** The components' icon button at the size of the other apps' bars: 48 pixels, a 24 pixel icon. */
+/** The components' icon button at the size of the other apps' bars: 44 pixels, a 24 pixel icon. */
 private fun ParentElement.iconButton(key: String, path: String, label: String, active: Boolean = false, filled: Boolean = false, onTap: () -> Unit): Div =
     add(dev.kpui.iconButton(path, label, selected = active, filled = filled) {
-        id(key); size(48.px); p(12.px); keepFocus()
+        id(key); size(44.px); p(10.px); keepFocus()
         onClick { onTap() }
     })
 

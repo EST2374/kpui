@@ -46,7 +46,10 @@ interface FilesPlatform {
     /** Opens [item] in the app that shows its kind; `false` when there is none. */
     fun open(item: FileItem): Boolean = false
 
-    /** Offers [items] to other apps. */
+    /** Whether files can be handed to other apps; where they cannot, nothing offers it. */
+    val canShare: Boolean get() = false
+
+    /** Offers [items] to other apps, where that can be done ([canShare]). */
     fun share(items: List<FileItem>) {}
 
     /** Where else there are files to show, listed under the storage; what it reads must be `state`. */
@@ -316,7 +319,10 @@ class FilesModel(
         return nav.pop()
     }
 
-    /** A tap on [item]: picks it while selecting, opens a folder, or opens a file in its app. */
+    /** The zip file that was tapped, while the app asks whether to unpack it. */
+    var unpacking: FileItem? by state(null)
+
+    /** A tap on [item]: picks it while selecting, opens a folder, offers to unpack a zip file, or opens a file in its app. */
     fun tap(item: FileItem) {
         if (selected.isNotEmpty()) {
             toggle(item.path)
@@ -325,7 +331,9 @@ class FilesModel(
         if (item.folder) openFolder(item.path)
         // Not even asked: a made-up file has a name and a size and nothing in it.
         else if (source.madeUp) show("A made-up file, with nothing in it to open")
-        else if (!platform.open(item)) show("No app on this device can open \"${item.name}\"")
+        // No other app is needed for it, and most phones have none.
+        else if (canExtract(item)) unpacking = item
+        else if (!platform.open(item)) show("No app on this device can open “${item.name}”")
     }
 
     /** Goes to other files than these. */
@@ -550,6 +558,9 @@ class FilesModel(
             show("Unpacked into ${folder.substringAfterLast('/')}")
         }
     }
+
+    /** Whether the selection can be offered to other apps ([shareSelection]). */
+    val canShare: Boolean get() = platform.canShare
 
     /** Offers the selection to other apps; folders cannot go. */
     fun shareSelection() {

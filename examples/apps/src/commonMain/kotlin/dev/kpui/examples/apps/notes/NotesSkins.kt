@@ -9,12 +9,12 @@ import dev.kpui.skin.*
 /** The notes' own icons, on the 24 unit grid of [AppIcons]. */
 internal object NoteIcons {
     const val Pin = "M9 4h6l-1 6 3 3v1H7v-1l3-3zM12 14v6"
-    const val Trash = "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
-    const val Share = "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 13.5l6.8 4M15.4 6.5l-6.8 4"
+    const val Trash = AppIcons.Trash
+    const val Share = AppIcons.Share
     const val Checklist = "M4 6.5l1.8 1.8L9 5M4 13.5l1.8 1.8L9 12M12 7h8M12 14h8M12 20h8M4.5 19.5h3"
     const val Close = "M7 7l10 10M17 7 7 17"
     const val Read = "M3 5.5C5.5 4.5 8.5 4.5 12 6.5c3.5-2 6.5-2 9-1V19c-2.5-1-5.5-1-9 1-3.5-2-6.5-2-9-1zM12 6.5V20"
-    const val Edit = "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"
+    const val Edit = AppIcons.Edit
     const val Present = "M3 4h18v12H3zM12 16v4M8 20h8M10 7.5v5l4.5-2.5z"
     const val Markdown = "M3 6h18v12H3zM6.5 15V9l2.5 3 2.5-3v6M15.5 9v6M13.5 13l2 2 2-2"
     const val Components = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
@@ -63,10 +63,11 @@ object NotesContract : SkinContract("notes", version = 1, OWN_LOOK) {
     /** To the formatted note, and from there to writing again. */
     val mode = action("note.mode", role = "tool", label = "Read", icon = NoteIcons.Read, icons = mapOf("write" to NoteIcons.Edit))
     val pin = toggle("note.pin", role = "tool", label = "Pin", icon = NoteIcons.Pin)
-    val share = action("note.share", role = "tool", label = "Share", icon = NoteIcons.Share)
+    /** Not there where the host has nothing to share with. */
+    val share = action("note.share", role = "tool", label = "Share", icon = NoteIcons.Share, collapses = true)
     val noteMenu = action("note.menu", role = "tool", label = "More", icon = AppIcons.MoreVertical, filled = true)
     val page = area(
-        "note.page", role = "page", label = "Note", room = Size(240f, 60f), inside = mapOf("pageTitle" to null),
+        "note.page", role = "page", label = "Note", room = Size(240f, 56f), inside = mapOf("pageTitle" to null),
         preview = { look, scale -> samplePage(look, scale) },
     )
 
@@ -89,10 +90,10 @@ private fun Div.sampleCards(columns: Int, scale: Float) {
     val skin = CurrentSkin.current ?: return
     val card = skin.look("card")
     val words = skin.look("cardText")
-    col(); gap((10 * scale).px); px((16 * scale).px)
+    col(); gap((8 * scale).px); px((12 * scale).px)
     val notes = listOf("Shopping" to "Milk, bread, apples", "Trip" to "Tickets, charger", "Soup" to "Two onions, one leek", "Ideas" to "A garden on the roof")
     for (line in notes.chunked(columns)) div {
-        row(); gap((10 * scale).px); flexNone()
+        row(); gap((8 * scale).px); flexNone()
         for ((title, text) in line) div {
             col(); flex1(); minW(0.px); gap((6 * scale).px); p((14 * scale).px)
             card.fill?.let { bg(it) }
@@ -131,7 +132,7 @@ private const val OWN_LOOK = """{
     "newWord":       { "size": 15, "weight": "medium" },
     "page":          { "text": "text", "size": 17 },
     "pageTitle":     { "text": "text", "size": 24, "weight": "medium" },
-    "insert":        { "fill": "accent", "text": "onAccent", "size": 24, "radius": 18, "stroke": 2, "border": "newEdge" },
+    "insert":        { "fill": "accent", "text": "onAccent", "size": 28, "radius": 22, "stroke": 2, "border": "newEdge" },
     "bar":           { "fill": "surface" },
     "checklist":     { "text": "accent", "size": 22, "radius": 14, "stroke": 1.7, "word": "beside" },
     "checklistWord": { "text": "text", "size": 14, "weight": "medium" },
@@ -144,7 +145,7 @@ private const val OWN_LOOK = """{
         "top": { "height": 112, "column": [
           { "height": 60, "pad": [5, 12, 5, 24], "gap": 6, "row": [
             { "slot": "list.title", "weight": 1 },
-            { "style": "float", "row": [{ "slot": "list.feedback" }, { "slot": "list.trash" }, { "slot": "list.menu" }] }
+            { "style": "float", "row": [{ "slot": "list.feedback" }, { "slot": "list.trash", "width": 44 }, { "slot": "list.menu", "width": 44 }] }
           ] },
           { "height": 52, "pad": [0, 12, 8, 12], "row": [{ "slot": "list.search", "weight": 1 }] }
         ] },
@@ -157,7 +158,7 @@ private const val OWN_LOOK = """{
           "top": { "height": 112, "column": [
             { "height": 60, "pad": [5, 12, 5, 24], "gap": 6, "row": [
               { "slot": "list.title", "weight": 1 },
-              { "style": "float", "row": [{ "slot": "list.feedback" }, { "slot": "list.new" }, { "slot": "list.trash" }, { "slot": "list.menu" }] }
+              { "style": "float", "row": [{ "slot": "list.feedback" }, { "slot": "list.new", "width": 44 }, { "slot": "list.trash", "width": 44 }, { "slot": "list.menu", "width": 44 }] }
             ] },
             { "height": 52, "pad": [0, 12, 8, 12], "row": [{ "slot": "list.search", "weight": 1 }] }
           ] }
@@ -170,19 +171,19 @@ private const val OWN_LOOK = """{
     "note": [
       { "root": { "column": [
         { "weight": 1, "page": "note.page",
-          "top": { "height": 64, "pad": [7, 12], "gap": 6, "row": [
-            { "style": "float", "row": [{ "slot": "note.back" }] },
+          "top": { "height": 60, "pad": [5, 12], "gap": 6, "row": [
+            { "style": "float", "row": [{ "slot": "note.back", "width": 44 }] },
             { "space": 1 },
-            { "style": "float", "row": [{ "slot": "note.mode" }, { "slot": "note.pin" }, { "slot": "note.share" }, { "slot": "note.menu" }] }
+            { "style": "float", "row": [{ "slot": "note.mode", "width": 44 }, { "slot": "note.pin", "width": 44 }, { "slot": "note.share", "width": 44 }, { "slot": "note.menu", "width": 44 }] }
           ] },
-          "bottom": { "height": 64, "pad": [0, 16, 12, 16], "row": [{ "space": 1 }, { "slot": "note.insert", "width": 52 }] }
+          "bottom": { "height": 72, "pad": [0, 20, 12, 20], "row": [{ "space": 1 }, { "slot": "note.insert", "width": 60 }] }
         },
         { "style": "bar", "height": 52, "pad": [2, 84, 2, 14], "row": [{ "slot": "note.checklist" }, { "slot": "note.edited", "weight": 1 }] }
       ] } },
       { "when": "low", "root": { "column": [
         { "weight": 1, "page": "note.page" },
         { "style": "bar", "height": 52, "pad": [2, 14, 2, 14], "gap": 22, "row": [
-          { "slot": "note.checklist" }, { "slot": "note.edited", "weight": 1 }, { "slot": "note.insert", "width": 48 }
+          { "slot": "note.checklist" }, { "slot": "note.edited", "weight": 1 }, { "slot": "note.insert", "width": 44 }
         ] }
       ] } }
     ],
@@ -190,10 +191,10 @@ private const val OWN_LOOK = """{
       { "styles": { "edited": { "align": "start" } },
         "root": { "column": [
           { "weight": 1, "page": "note.page",
-            "top": { "height": 64, "pad": [7, 12], "gap": 6, "row": [
-              { "style": "float", "row": [{ "slot": "note.back" }] },
+            "top": { "height": 60, "pad": [5, 12], "gap": 6, "row": [
+              { "style": "float", "row": [{ "slot": "note.back", "width": 44 }] },
               { "space": 1 },
-              { "style": "float", "row": [{ "slot": "note.mode" }, { "slot": "note.pin" }, { "slot": "note.share" }, { "slot": "note.menu" }] }
+              { "style": "float", "row": [{ "slot": "note.mode", "width": 44 }, { "slot": "note.pin", "width": 44 }, { "slot": "note.share", "width": 44 }, { "slot": "note.menu", "width": 44 }] }
             ] }
           },
           { "height": 40, "pad": [0, 20], "row": [{ "slot": "note.edited", "weight": 1 }] }

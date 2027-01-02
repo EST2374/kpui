@@ -589,8 +589,8 @@ class ShadePanelView(val model: StatusBarModel, private val themes: Themes = kpu
         /** The widest a sender's name gets in a folded group, so that what was written shows too. */
         const val FOLDED_NAME = 120f
         const val UNFOLD_MILLIS = 180
-        const val CHEVRON_DOWN = "M5 9l7 7 7-7"
-        const val CHEVRON_UP = "M5 15l7-7 7 7"
+        const val CHEVRON_DOWN = AppIcons.ChevronDown
+        const val CHEVRON_UP = AppIcons.ChevronUp
         const val TORCH = "M7 3h10v3l-2.5 4v11h-5V10L7 6zM7 6h10M12 13v2"
         const val ROTATE = "M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"
     }

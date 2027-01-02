@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.installer
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.kpuiThemes
 
 /** The installer's light and dark theme: the apps' own look, so that it feels like one of them. */
@@ -22,17 +22,14 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
     override fun render(): Element = surface(themes) {
         val palette = theme.palette
         col(); bg(palette.window); textColor(palette.text)
-        div {
-            row(); itemsCenter(); h(64.px); px(24.px); gap(12.px); flexNone()
-            text("kpui apps for your phone") { flex1(); size(22.px); weight(FontWeight.Medium); ellipsis() }
-            if (!compact) text("From ${model.shelf.title}") { size(13.px); color(palette.textMuted); ellipsis() }
-        }
-        div {
-            if (compact) col() else row()
-            flex1(); minH(0.px); gap(12.px); px(12.px); pb(12.px)
-            if (compact) overflowYScroll()
-            phonePanel()
-            appsPanel()
+        underTop(bar = { topBar("kpui apps for your phone", subtitle = if (compact) null else "From ${model.shelf.title}") }) { room ->
+            div {
+                if (compact) col() else row()
+                flex1(); minH(0.px); gap(12.px); px(12.px); pt(room); pb(12.px)
+                if (compact) { overflowYScroll(); scrollPadding(top = room) }
+                phonePanel()
+                appsPanel()
+            }
         }
         confirmDialog(model.asking, onClose = { model.answered() })
     }
@@ -99,7 +96,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
     private fun Div.noAdb(problem: String) {
         heading("This computer cannot reach phones yet", problem)
         steps(
-            "Install the Android platform tools: \"android-tools\" on Arch and Fedora, \"adb\" on Debian and Ubuntu, or Google's platform tools on Windows and macOS.",
+            "Install the Android platform tools: “android-tools” on Arch and Fedora, “adb” on Debian and Ubuntu, or Google's platform tools on Windows and macOS.",
             "Start this program again, or press the button below.",
         )
         button("Look again") { id("look-again"); onClick { model.refresh() } }
@@ -173,7 +170,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
                 heading("Allow this computer on the phone", "The phone asks whether to allow USB debugging from this computer.")
                 steps(
                     "Unlock the phone and look for the question.",
-                    "Tap Allow. With \"Always allow from this computer\" ticked, it asks only once.",
+                    "Tap Allow. With “Always allow from this computer” ticked, it asks only once.",
                     "No question there? Unplug the phone and plug it in again.",
                 )
             }
@@ -184,7 +181,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
             PhoneState.NoPermission -> {
                 heading("Linux does not let this ${if (model.inBrowser) "browser" else "program"} reach the phone", "It needs the rules for Android phones that most distributions have as a package.")
                 steps(
-                    "Install \"android-udev\" on Arch, \"android-sdk-platform-tools-common\" on Debian and Ubuntu, or \"android-tools\" on Fedora.",
+                    "Install “android-udev” on Arch, “android-sdk-platform-tools-common” on Debian and Ubuntu, or “android-tools” on Fedora.",
                     "Unplug the phone and plug it in again.",
                 )
             }
@@ -192,7 +189,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
                 heading("Another program has the phone", "Only one program on a computer can speak to it at a time.")
                 steps(
                     "Close Android Studio and other programs for Android phones, and other tabs with this page.",
-                    "The program they use, adb, goes on after them. If you know it, run \"adb kill-server\" in a terminal; restarting the computer ends it too.",
+                    "The program they use, adb, goes on after them. If you know it, run “adb kill-server” in a terminal; restarting the computer ends it too.",
                 )
                 button("Try again") { id("look-again"); selfStart(); onClick { model.refresh() } }
             }
@@ -294,7 +291,7 @@ class InstallerView(val model: InstallerModel, val themes: Themes = installerThe
         if (work != null) {
             div {
                 col(); itemsEnd(); gap(6.px); w(130.px); flexNone()
-                text(if (work.fetching) "Downloading ${(work.share * 100).toInt()} %" else "Installing") { size(13.px); color(palette.textMuted) }
+                text(if (work.fetching) "Downloading ${(work.share * 100).toInt()}%" else "Installing") { size(13.px); color(palette.textMuted) }
                 progressBar(if (work.fetching) work.share * 0.8f else 0.9f) { w(130.px) }
             }
             return

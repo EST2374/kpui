@@ -13,7 +13,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:format12Hour="h:mm"
-        android:format24Hour="HH:mm"
+        android:format24Hour="H:mm"
         android:fontFamily="sans-serif-light"
         android:includeFontPadding="false"
         android:textColor="#FFFFFFFF"

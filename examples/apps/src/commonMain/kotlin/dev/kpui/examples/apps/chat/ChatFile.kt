@@ -2,7 +2,7 @@ package dev.kpui.examples.apps.chat
 
 import dev.kpui.Image
 import dev.kpui.ImageRequest
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 
 /** A file in a message, as far as the message says. What is in it comes from [ChatBackend.file]. */
 data class ChatFile(

@@ -26,6 +26,9 @@ shizuku = "13.1.5"
 # browser can follow. It brings Ktor, whose engine has to be of the version it was built with.
 trixnity = "5.13.0"
 ktor = "3.5.2"
+# Time zones on Linux without a JVM (examples/platform): Kotlin's own library, which reads the system's
+# zone files. The Matrix library brings this version of it already.
+datetime = "0.8.0"
 okio = "3.18.1"
 # Opus, the format of voice messages, written in Java: nothing native to build for each platform.
 concentus = "1.0.2"
@@ -40,6 +43,7 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }

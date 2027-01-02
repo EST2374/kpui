@@ -1,11 +1,11 @@
 package dev.kpui.examples.apps.db
 
 import dev.kpui.*
-import dev.kpui.examples.apps.logs.logsThemes
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.kpuiThemes
 
-/** The database client's light and dark theme, starting in [mode]: the log viewer's. */
-fun dbThemes(mode: ThemeMode = ThemeMode.System): Themes = logsThemes(mode)
+/** The database client's light and dark theme, starting in [mode]: the default apps' look, as the log viewer's. */
+fun dbThemes(mode: ThemeMode = ThemeMode.System): Themes = kpuiThemes(mode)
 
 internal object DbIcons {
     const val Table = "M4 5h16v14H4zM4 10h16M4 14.5h16M10 10v9"
@@ -42,24 +42,29 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
             onFileDrop { event -> event.files.firstOrNull()?.let(model::openPicked) }
             filesOver { bg(palette.accent.mix(palette.window, 0.85f)) }
         }
-        div {
-            row(); itemsCenter(); h(60.px); pl(20.px); pr(8.px); gap(4.px); flexNone()
+        // The rows scroll in a frame of their own, so the page stands still under its bar.
+        underTop(bar = { databaseBar() }) { room ->
+            pt(room)
+            tables()
+        }
+    }
+
+    private fun Div.databaseBar() = topBar(model.database.name, subtitle = model.database.note) {
+        val palette = theme.palette
+        if (model.canPick) {
             div {
-                col(); flex1(); minW(0.px)
-                text(model.database.name) { size(22.px); weight(FontWeight.Medium); ellipsis() }
-                model.database.note?.let { note -> text(note) { size(12.px); color(palette.textMuted); ellipsis() } }
-            }
-            if (model.canPick) {
-                div {
-                    id("open"); size(44.px); center(); roundedFull(); cursorPointer(); flexNone()
-                    role(Role.Button); label("Open a database file")
-                    hover { bg(palette.surfaceHover) }
-                    if (model.opening) opacity(0.5f)
-                    onClick { event -> model.pick(event.window) }
-                    icon(DbIcons.Open) { size(22.px); stroke(1.8f); color(palette.text) }
-                }
+                id("open"); size(44.px); center(); roundedFull(); cursorPointer(); flexNone()
+                role(Role.Button); label("Open a database file")
+                hover { bg(palette.surfaceHover) }
+                if (model.opening) opacity(0.5f)
+                onClick { event -> model.pick(event.window) }
+                icon(DbIcons.Open) { size(22.px); stroke(1.8f); color(palette.text) }
             }
         }
+    }
+
+    private fun Div.tables() {
+        val palette = theme.palette
         if (compact) {
             div {
                 row(); gap(8.px); px(12.px); pb(10.px); flexNone(); overflowXScroll()
@@ -117,7 +122,7 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
             onKeyDown { event ->
                 if (event.key == Keys.Enter && event.modifiers.primary) model.run() else event.propagate()
             }
-            textArea(model.sql, placeholder = "SELECT * FROM ...", minLines = 3, style = {
+            textArea(model.sql, placeholder = "SELECT * FROM …", minLines = 3, style = {
                 maxH(160.px); fontFamily("monospace"); textSize(13.px); border(0.px)
                 // Lower than the card around it, so that where to write is seen before it is tapped.
                 bg(palette.window); rounded(10.px)
@@ -376,20 +381,20 @@ class DbView(val model: DbModel, val themes: Themes = dbThemes()) : View() {
                 flex1(); minW(80.px); size(12.px); weight(FontWeight.Medium); color(palette.textMuted)
             }
             if (editing) {
-                button("Cancel", ButtonVariant.Ghost) { id("edit-cancel"); h(30.px); onClick { model.cancelEdit() } }
+                button("Cancel", ButtonVariant.Ghost) { id("edit-cancel"); onClick { model.cancelEdit() } }
                 button(if (model.saving) "Saving" else "Save", ButtonVariant.Primary, enabled = !model.saving) {
-                    id("edit-save"); h(30.px); onClick { model.commitEdit() }
+                    id("edit-save"); onClick { model.commitEdit() }
                 }
             } else {
                 button(if (justCopied(cell)) "Copied" else "Copy", ButtonVariant.Ghost) {
-                    id("cell-copy"); h(30.px); onClick { event -> copy(event.window, cell) }
+                    id("cell-copy"); onClick { event -> copy(event.window, cell) }
                 }
                 if (model.editable) {
                     if (value != null) button("Set NULL", ButtonVariant.Ghost, enabled = !model.saving) {
-                        id("cell-null"); h(30.px); onClick { model.setNull() }
+                        id("cell-null"); onClick { model.setNull() }
                     }
                     button("Edit", ButtonVariant.Ghost, enabled = !model.saving) {
-                        id("cell-edit"); h(30.px); onClick { model.edit(row, column) }
+                        id("cell-edit"); onClick { model.edit(row, column) }
                     }
                 }
             }

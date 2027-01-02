@@ -73,7 +73,7 @@ internal actual fun desktopScreens(): List<DesktopScreen> {
             val width = alloc<IntVar>()
             val height = alloc<IntVar>()
             kpui_screen_size(screen, width.ptr, height.ptr)
-            DesktopScreen(screen.pointed.name.toKString(), screen.pointed.description.toKString(), width.value, height.value)
+            DesktopScreen(screen.pointed.name.toKString(), screen.pointed.description.toKString(), width.value, height.value).also { it.output = screen.pointed.global }
         }
     }
 }

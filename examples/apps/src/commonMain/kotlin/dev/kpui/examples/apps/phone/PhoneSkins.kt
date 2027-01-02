@@ -2,11 +2,9 @@ package dev.kpui.examples.apps.phone
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.TAB_BAR
 import dev.kpui.examples.apps.reasonOf
 import dev.kpui.skin.*
-
-/** The height of the tabs under the dial pad, which stay the app's. */
-internal const val TABS = 56f
 
 /** The decline and hang-up red and the answer green: every call says by them what a button does, in every skin. */
 private val RedKey = FixedColors(rgb(0xE5383B), Color.White)
@@ -67,7 +65,7 @@ object PhoneContract : SkinContract("phone", version = 1, OWN_LOOK) {
     val call = action("dial.call", role = "callKey", label = "Call", icon = AppIcons.Call, filled = true, word = SlotWord("Call", "callWord"))
     val backspace = action("dial.backspace", role = "tool", label = "Delete the last digit", icon = AppIcons.Backspace)
 
-    val pad = screen("pad", slots, kept = TABS)
+    val pad = screen("pad", slots, kept = TAB_BAR)
 
     // ---- a call -----------------------------------------------------------------------------
 

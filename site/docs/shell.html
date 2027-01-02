@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Linux shell · kpui</title>
+  <meta name="description" content="The kpui shell, a prototype of a Linux desktop shell: what it can do, which compositor it needs and how to install it.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/" aria-current="true">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html" aria-current="page">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Programs</p>
+<h1>The Linux shell <span class="state">prototype</span></h1>
+<p class="lead">The kpui shell is what stands around the windows of a Linux desktop: a bar, a control center,
+notifications, a dock, a window switcher, a wallpaper and a lock screen. It is one native program without a
+JVM. The maintainer uses it every day; for everyone else it is a prototype that is built from the source.</p>
+<figure class="picture"><img src="../images/apps/shell-dark.png" width="2200" height="1031" loading="lazy"
+  alt="The kpui shell: a bar along the top with workspaces, the clock and the system's state, the control center open below it, and a dock at the bottom."></figure>
+
+<h2 id="can">What it can do</h2>
+<ul>
+  <li><strong>The bar:</strong> applications with a search that also does sums, workspaces, the window's title, the clock
+    with the weather and a calendar, what plays, the tray, notifications, the clipboard's history, network,
+    Bluetooth, volume, brightness and the battery. Each button can be moved, hidden or coloured.</li>
+  <li><strong>The control center:</strong> sound, displays, network, Bluetooth, power, a night light, and keeping the
+    screen on.</li>
+  <li><strong>Notifications</strong> with their buttons and a history.</li>
+  <li><strong>A dock and a window switcher</strong> (SUPER and Tab), and widgets on the desktop: a clock, the weather,
+    what plays, bars that follow the sound.</li>
+  <li><strong>Its look:</strong> light, dark or as the system, any accent colour or the colours of the wallpaper, and
+    six shapes for every control.</li>
+  <li><strong>A lock screen</strong> on every monitor that asks PAM for the password. It is a process of its own, so the
+    session stays locked when the shell ends.</li>
+</ul>
+
+<h2 id="compositors">Which compositor gives what</h2>
+<p>The shell needs Wayland and a compositor with the protocol wlr-layer-shell. <strong>GNOME does not have it, so the
+shell cannot run there.</strong></p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>What</th><th>Hyprland</th><th>Sway</th><th>niri</th><th>KDE Plasma, labwc, Wayfire, COSMIC</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Bar, control center, notifications</th><td>yes</td><td>yes</td><td>yes</td><td>yes</td></tr>
+    <tr><th scope="row">Workspaces, window title, dock, window switcher</th><td>yes</td><td>yes</td><td>yes</td><td>no</td></tr>
+    <tr><th scope="row">Changing the monitors</th><td>kept</td><td>until Sway starts again</td><td>until niri starts again</td><td>until it starts again, with <code>wlr-randr</code></td></tr>
+    <tr><th scope="row">Night light</th><td>yes</td><td>yes</td><td>yes</td><td>where the compositor has the protocol; not in KDE</td></tr>
+    <tr><th scope="row">Lock screen</th><td>yes</td><td>yes</td><td>yes</td><td>where the compositor has ext-session-lock; KDE shows its own</td></tr>
+  </tbody>
+</table>
+</div>
+<p>It is used every day in Hyprland. In the others it was tried: Sway 1.12, niri 26.04, labwc 0.20, Wayfire 0.11,
+KDE Plasma 6.8 and COSMIC 1.12.0.</p>
+
+<h2 id="install">Installing it</h2>
+<pre class="code" data-untested><code class="language-shell"># Try it once, with a wallpaper
+./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs="--wallpaper"
+# Install it for your user
+examples/shell/install/install.sh</code></pre>
+<p>The script builds the shell, puts <code>kpui-shell</code> into <code>~/.local/bin</code> and says at its end
+which file shows what to add to your compositor's configuration: <code>hyprland.lua</code>, <code>sway.conf</code>
+or <code>niri.kdl</code>. It does not change that configuration. Run it again for a newer version. There are no
+packages for any distribution yet.</p>
+<p>It needs Linux on x86-64, JDK 25, the <a href="../downloads/#native">native packages</a> and libsystemd. It uses
+the tools that are there (<code>pactl</code>, <code>brightnessctl</code>, <code>nmcli</code>, <code>wl-clipboard</code>,
+<code>grim</code> and others) and leaves out what has none.</p>
+
+<h2 id="commands">Commands and keys</h2>
+<p>The shell takes no keys by itself but those in its own panels. Bind these commands in your compositor; the example files do.</p>
+<table>
+  <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>kpui-shell msg launcher</code></td><td>opens and closes the applications; the other panels by their names</td></tr>
+    <tr><td><code>kpui-shell msg windows</code></td><td>the window switcher</td></tr>
+    <tr><td><code>kpui-shell msg lock</code></td><td>locks the session</td></tr>
+    <tr><td><code>kpui-shell msg volume-up</code></td><td>and <code>brightness-down</code>, <code>play-pause</code>, <code>do-not-disturb</code>, <code>color-picker</code>, …</td></tr>
+    <tr><td><code>kpui-shell stop</code></td><td>ends it</td></tr>
+  </tbody>
+</table>
+<p>A wrong command lists all of them.</p>
+
+<h2 id="asks">What it asks on the internet</h2>
+<p>The weather comes from Open-Meteo, for your time zone's city until you name another place. Nobody is asked
+where the machine is.</p>
+
+<h2 id="phone">On a phone <span class="state">prototype</span></h2>
+<p><code>kpui-shell --phone</code> is another shell from the same parts, for a small screen: a status bar to pull down,
+a home screen with all apps, the apps that run as cards, and a lock screen with a PIN. To look at it in a window,
+with made-up apps (PIN 1234):</p>
+<pre class="code" data-untested><code class="language-shell">./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo</code></pre>
+<div class="note">It was tried in phoc, the compositor of Phosh, on a computer, and <strong>on no phone</strong>. Its lock screen is
+no real lock yet: whoever can make the shell crash is in. Calls, SMS and turning the screen are missing.</div>
+
+<p class="next">Everything else is in the shell's
+<a href="https://github.com/EST2374/kpui/blob/main/examples/shell/README.md">README</a>.</p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="highlight.js"></script>
+</body>
+</html>

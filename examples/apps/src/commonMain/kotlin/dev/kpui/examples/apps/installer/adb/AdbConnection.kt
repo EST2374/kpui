@@ -73,7 +73,7 @@ class AdbConnection private constructor(private val reader: Reader, private val 
                     send(AdbPacket(AdbPacket.OKAY, local, packet.arg0))
                 }
                 AdbPacket.CLSE -> {
-                    if (remote == 0) throw SaidException("The phone does not offer \"${service.substringBefore(' ')}\"")
+                    if (remote == 0) throw SaidException("The phone does not offer “${service.substringBefore(' ')}”")
                     send(AdbPacket(AdbPacket.CLSE, local, remote))
                     val whole = ByteArray(size)
                     var at = 0

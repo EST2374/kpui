@@ -1,7 +1,7 @@
 package dev.kpui.examples.apps.viewer
 
 import dev.kpui.*
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import dev.kpui.examples.apps.reasonOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher

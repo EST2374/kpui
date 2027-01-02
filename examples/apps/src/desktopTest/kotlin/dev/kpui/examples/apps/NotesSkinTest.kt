@@ -5,6 +5,7 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.examples.apps.notes.NoteColor
 import dev.kpui.examples.apps.notes.NotesContract
 import dev.kpui.examples.apps.notes.NotesModel
+import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesScreen
 import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.notes.notesManifests
@@ -44,7 +45,10 @@ class NotesSkinTest {
 
     private fun open(width: Int = 390, height: Int = 800, skin: String = "kpui", mode: ThemeMode = ThemeMode.Light): Opened {
         host?.dispose()
-        val model = NotesModel()
+        // A phone's, which hands notes to other apps.
+        val model = NotesModel(platform = object : NotesPlatform {
+            override val canShare get() = true
+        })
         val skins = notesSkins().apply { choose(skin) }
         val window = HeadlessWindow(width, height, clock = VirtualClock()) { NotesView(model, notesThemes(mode), skins = skins) }
         host = window
@@ -80,6 +84,12 @@ class NotesSkinTest {
             val (window, model) = open(skin = skin.name).let { it.window to it.model }
             val name = skin.name
             for (id in listOf("list.trash", "list.menu", "list.new", "feedback", "note-search")) assertTrue(window.has(id), "$id in $name")
+            window.click("feedback")
+            window.settle()
+            // "Bug" at 14 px between its edges, whatever size the skin gives the signs of its bar.
+            assertTrue(window.boundsOf("feedback-bug").width < 64f, "the form is written as large as the signs in $name")
+            window.click("feedback-cancel")
+            window.settle()
             window.click("note-search")
             window.type("salz")
             window.settle()

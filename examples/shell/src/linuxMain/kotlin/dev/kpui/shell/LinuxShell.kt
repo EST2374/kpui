@@ -120,6 +120,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         followClock { model.followMinute() }
         scope.launch { model.apps = withContext(Threads.desk) { readApps() } }
         readWallpapers()
+        scope.launch { withContext(Threads.picture()) { pictures.tidy() } }
         // Who and where: there before the control center opens for the first time.
         scope.launch { withContext(Threads.reads) { readFacts() } }
 
@@ -174,7 +175,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             // A change of workspace is several events at once, and one look shows them all.
             val readWindows = watcher(millis = NEVER, settle = 0, on = Threads.desk) { readWindows() }
             val readLayout = watcher(millis = NEVER, on = Threads.desk) { readLayout() }
-            Threads.forever("kpui-shell-desktop") { desktop.follow(readWindows, readLayout) }
+            Threads.forever("kpui-shell-desktop") { desktop.keepFollowing(readWindows, readLayout) }
         }
         scope.launch {
             while (true) {
@@ -353,10 +354,13 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
     }
 
     /** Starts a locker of another project where one is installed. */
-    private fun otherLocker(): Boolean {
-        for (locker in listOf("hyprlock", "swaylock")) if (output("command -v $locker") != null) { desktop.run(locker); return true }
-        return false
-    }
+    private suspend fun otherLocker(): Boolean = lockWithProgram(
+        lockers = listOf("hyprlock", "swaylock"),
+        installed = { output("command -v $it") != null },
+        start = { desktop.run(it) },
+        running = { output("pgrep -x $it") != null },
+        settle = { delay(LOCKER_SETTLE_MILLIS) },
+    )
 
     /**
      * Has logind ask for the lock. `loginctl` only passes the wish on and says that it worked
@@ -497,7 +501,7 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
             .distinctBy { it.name }.sortedBy { it.name.lowercase() }
     }
 
-    override fun picture(source: String): ImageRequest? = pictures.request(source)
+    override fun picture(source: String, kind: PictureKind): ImageRequest? = pictures.request(source, kind)
 
     override fun wallpaper(path: String): ImageRequest? = pictures.wallpaper(path)
 
@@ -1103,6 +1107,9 @@ internal class LinuxShell(private val phone: Boolean = false) : ShellSystem {
         const val LOGIN = "org.freedesktop.login1"
         /** How long the lock screen has to say that it locked: it takes under a second where it works. */
         const val LOCK_WAIT_MILLIS = 10_000L
+
+        /** How long another lock program is given before it is asked whether it still runs. */
+        const val LOCKER_SETTLE_MILLIS = 800L
         const val MPRIS_PATH = "/org/mpris/MediaPlayer2"
         const val MPRIS_PLAYER = "org.mpris.MediaPlayer2.Player"
 

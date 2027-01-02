@@ -2,6 +2,8 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.*
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.barButton
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.HEADER
 import dev.kpui.examples.apps.drop
 
@@ -15,9 +17,9 @@ private fun Div.importBar(view: CalendarView, file: CalendarImport) {
     val new = file.new.size
     div {
         row(); itemsCenter(); h(60.px); px(12.px); gap(6.px); flexNone()
-        topHeading(back = { iconButton("import-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text("Add to calendar") { minW(0.px); size(20.px); ellipsis() } }
+        topHeading(back = { barButton("import-cancel", AppIcons.Close, "Cancel") { view.back() } }) { text("Add to calendar") { minW(0.px); ellipsis() } }
         button(if (new > 1) "Add $new" else "Add", ButtonVariant.Primary, enabled = new > 0 && !file.adding && calendars.isNotEmpty()) {
-            id("import-add"); h(44.px)
+            id("import-add")
             onClick { view.openSelect = null; model.importAll() }
         }
     }
@@ -45,9 +47,9 @@ private fun Div.importBody(view: CalendarView, file: CalendarImport, room: Px) {
                     new == 0 -> ". " + if (file.events.size == 1) "It is in $name already." else "They are all in $name already."
                     else -> ". ${there.size} of them are in $name already and are left out."
                 },
-            ) { px(4.px); size(14.px); color(palette.textMuted) }
+            ) { px(12.px); size(14.px); color(palette.textMuted) }
         } else {
-            col(); pb(8.px)
+            col(); pb(CARD_GAP.px)
             fileEvent(model, file, file.events[index - 1])
         }
     }

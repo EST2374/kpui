@@ -64,10 +64,10 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
                 col(); flex1(); minW(0.px); gap(2.px)
                 text(one.name) { size(15.px); ellipsis() }
                 val over = (Iso.parse(one.expiresAt) ?: Long.MAX_VALUE) <= now()
-                text(opens(one.scopes) + if (over) " · ran out on ${one.expiresAt.take(10)}" else " · until ${one.expiresAt.take(10)}") {
+                text(opens(one.scopes) + if (over) " · ran out on ${dayWords(one.expiresAt, now())}" else " · until ${dayWords(one.expiresAt, now())}") {
                     size(13.px); color(if (over) palette.danger else palette.textMuted)
                 }
-                text("last used ${one.lastUsedOn}") { size(13.px); color(palette.textMuted) }
+                text("last used ${dayWords(one.lastUsedOn, now())}") { size(13.px); color(palette.textMuted) }
             }
             if (deleting == one) {
                 button("Cancel", ButtonVariant.Ghost) { id("app-password-keep"); onClick { deleting = null } }
@@ -81,7 +81,7 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
     private fun Div.form() {
         val palette = theme.palette
         div {
-            id("app-password-form"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("app-password-form"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text("Which program is it for?") { size(13.px); color(palette.textMuted) }
             textField(name, placeholder = "DAVx⁵ on my phone", enabled = !busy, style = { id("app-password-name"); minW(0.px); autoFocus() }) { name = it.take(64) }
             text("What it may read and change") { size(13.px); color(palette.textMuted) }
@@ -104,7 +104,7 @@ internal class AppPasswordsView(private val backend: Backend, private val now: (
     private fun Div.madePanel(name: String, secret: String) {
         val palette = theme.palette
         div {
-            id("app-password-made"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+            id("app-password-made"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
             text("Enter this in $name") { size(16.px); weight(FontWeight.SemiBold) }
             copyRow("server", "Server", backend.server)
             copyRow("user", "Name", backend.account?.username.orEmpty())

@@ -172,7 +172,7 @@ class MessagesDefaultAppTest {
         val (window, model) = open(store, null)
         model.openConversation(conversation.id)
         window.advance(Nav.SLIDE_MILLIS.toLong())
-        assertTrue(window.shows("Picture message · 118 KB"))
+        assertTrue(window.shows("Picture message · 120 KB"))
         assertTrue(window.shows("Not fetched yet"))
         assertEquals(MessagePart.NotFetched(120_000L, now + 604_800_000L), model.messages.last().parts.last())
     }

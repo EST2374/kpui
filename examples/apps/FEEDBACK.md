@@ -589,6 +589,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     Android), their common code compiles against `java.math.BigDecimal`, which a Kotlin/Native
     or browser build of the apps would lose. Not kpui's to solve, but an app on all of kpui's
     targets would need a library for it.
+    *Done:* `Decimal` in `examples/platform` (roadmap M11, part 5): Java's `BigDecimal` on the
+    JVM and on Android, and one written in Kotlin that gives the same digits and scales on Linux
+    and in a browser. The calculator counts with it on all of them.
 46. **8 again.** `id("expression")` inside the display's `text { }` hit the same message as
     in T1; the tests find the display's text by what it shows instead.
     *Done:* as point 8.
@@ -1738,6 +1741,9 @@ to press, and the `VirtualClock` let a test wait out the long press.
     results held to the JVM's), later also `File` on a disk in memory, `TimeZone`, `Calendar`,
     zip archives and a little of `java.time`, with which all but the editor run. *Would help:* a decimal type and a time zone in kpui's or Kotlin's common
     library, and `examples/apps` with a real browser target once fewer branches touch it.
+    *Done in part:* the decimal type and the time zone are `Decimal` and `Zone` of
+    `examples/platform`; the page's `BigDecimal` and `TimeZone` are those now, and the calculator
+    and the clock need no stand-in any more. The other stand-ins stay until their apps move.
 208. **A soft shadow under small text shows as copies of the text (isle in the browser).** The
     GPU renderers make a text's blurred shadow from 17 copies of its glyphs in two rings
     (`drawSoftGlyphShadow`). Under the island's date, 17 px tall with a blur of 12, the copies
@@ -2274,3 +2280,29 @@ to press, and the `VirtualClock` let a test wait out the long press.
     phone the lower cards of the calculator's skins had no place at all, so a finger could not find
     them. *Done:* a popover that slides counts as a change in each of its frames
     (`SheetSemanticsTest`).
+276. **Back leaves an app whose search has words in it (files, notes, contacts, messages, settings).**
+    `searchField` empties itself on Escape, but the system's back goes past it: on an app's first page
+    `navHost` takes none, so back closed the app instead of the search. *Done here:* `searchPill` in
+    `Common.kt` has an `onBack` while words are in the field. *Would help:* `searchField` doing so
+    itself, with a parameter for a page that is open only to search.
+277. **What a `listItem` does not do for a page full of rows (settings, files, clock, phone, calendar, chat).**
+    Their rows are list items now, which Tab reaches. What had to be worked around or kept by hand:
+    - *One of a few:* there is a `switchItem` and no such row for a radio button. With `onClick` Tab stops
+      twice, at the row and at the button in it. *Done here:* `choiceItem` in `Common.kt`. *Would help:*
+      a `radioItem` beside `switchItem`.
+    - A `switchItem`'s switch is called "switch" in every row, so a page's tests cannot name one.
+      *Done here:* `toggleItem`. *Would help:* an id, or the row's own with something added.
+    - `onClick` is handed no `ClickEvent`, whose window the clipboard and a file dialog need. *Done here:* an
+      empty one, and the real one in `style`.
+    - The title is one line and the detail wraps, always. A row whose first line may wrap (the launcher's
+      accessibility note) or whose second must not (a file, a contact, a conversation) stays a `div`.
+    - Neither line has a style of its own: a mark after a name (a contact's star), a second line in
+      another colour (an access that is always allowed, a late task) or struck through needs a theme
+      around the row or a row by hand. *Would help:* `titleStyle` and `detailStyle`, or a slot for the lines.
+    - `icon` is always grey: a row that deletes has to bring its red one in `start`.
+    - Nothing goes under the two lines: a storage's bar and a slider need their own row.
+    - A rule for `listitem` is not told whether the row takes a click. `withAppRows` looks for the hand.
+278. **A radio button or a check box that has the focus does not say so.** Its small box takes the focus and is no
+    node of its own, so no node of `semantics()` is `focused`: a screen reader is not told where the
+    keyboard is, and a test has to find it by where it lies (`RowsReachTest`). *Would help:* the row of
+    the component reporting the focus of its box.

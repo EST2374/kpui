@@ -6,6 +6,32 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 
 ## Unreleased
 
+- `kpui-core`: a picture whose `ImageRequest.load` ends in a timeout counts as one that cannot be read
+  and makes room for the next. Four of them stopped `Kpui.images` for good.
+- `kpui-core`: `Entity.own` forgets a subscription once the one it returned is cancelled, so an
+  entity that watches one thing after another no longer holds on to all of them. Cancel the
+  returned one, not the one passed in.
+- `kpui-core`: the first read of a `saved` property reads the store and runs `decode` without
+  holding up the windows of other threads.
+- `kpui-core`, Android: a `KpuiView` in a layout with an `android:theme` shades the signs in the
+  system's bars and removes the scrim behind the buttons, as one directly in the activity does.
+- `kpui-core`, desktop: the arrows of the number pad work with NumLock off on Linux, and Ctrl
+  with `[`, `]` or `\` reaches key handlers.
+- `kpui-native`: the number pad's keys reach key handlers: its digits and signs, and with NumLock
+  off its arrows, Home, End and Delete.
+- `kpui-core`: a `uniformList` or a `list` taller than 16 million pixels (700,000 lines of 24) scrolls
+  as smoothly as a short one, ten million rows down too. The small steps of a finger, a touchpad or
+  the end of a fling were rounded away there, rows stood unevenly, and `scrollToItem` missed by some
+  pixels. `ScrollHandle.scrollY` stays a `Float` and says such a place only roughly; `ListHandle`
+  names the item.
+- `kpui-core`: `Div.onPinch` calls the handler of the element as it is shown now, as a drag does. A
+  view that rendered during a pinch went on getting the steps in the handler, and with the
+  bounds, of the frame the pinch began in, so a zoom written as `zoom = shown * event.scale` did
+  not add up.
+- `kpui-components`: `edgeSwipe` opens its drawer also on a page that changes while the finger moves.
+- `kpui-components`: a `tab` can be reached with the keyboard, as its documentation said: Tab stops
+  at every tab of a `tabBar`, Left, Right, Home and End move the focus among them, and Enter or
+  Space selects. The focused tab has the focus ring's colour behind it.
 - `kpui-core`: a right click on selected text keeps the selection, so that a context menu's Copy has
   something to copy, in `textInput`, `readOnlyText` and the fields made of them; beside the selection
   it puts the caret there. A press of the right or the middle button no longer stops a `pager`, a
@@ -78,6 +104,10 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   like that title. The content's scroll container leaves `room` at its top. Only behind the status
   bar lies a shade of the page's colour; `topShade(color)` is that shade alone, for a bar placed
   over a picture or a map.
+- `kpui-components`: a `topHeading { }` gives the text in it the size and the weight a `topBar` gives
+  its title there, 20 px in medium weight, so that a bar built by hand looks the same without saying
+  so. A second line in it takes a size and a weight of its own, and the style rule
+  `undertop.heading` changes both.
 - `kpui-core`: a screen reader finds what is in a sheet where it came to rest. The bounds it was
   told stayed those of a frame on the way in, and what was below the window's edge then had none.
 - `kpui-core`: `Div.focusBeforeSiblings()` puts what is in an element before what is in the ones
@@ -107,6 +137,8 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
   native program. Clicks and buttons come back to `onResponse`, a conversation shows its messages and
   its picture, a reply has a field where the desktop offers one. `FreedesktopNotifications` is the host
   (experimental); `host(...)` beside `install` makes one for a program that speaks for several apps.
+- `kpui-native`, Linux: a `SessionLock` gives a screen that was unplugged and came back at once a
+  window again. The compositor kept such a screen covered, but blank, with no field for the password.
 - `kpui-native`: a program started with `KPUI_FRAME_LOG=<file>` writes down when each of its
   windows was asked for a frame and when it drew one, to tell afterwards why a picture stood still.
 - `kpui-core` (desktop), `kpui-native`: a drawing that moves by itself (`nextFrame` with a time,

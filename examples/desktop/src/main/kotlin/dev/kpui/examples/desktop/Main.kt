@@ -77,6 +77,8 @@ fun main(args: Array<String>) {
     // Each app keeps its settings in its own file there: photos.properties, calculator.properties, ...
     DesktopStorage.install("kpui-examples")
     dev.kpui.examples.apps.AppLook.keepIn(Kpui.settings(dev.kpui.examples.apps.AppLook.STORE))
+    // Times with twelve hours where the system's language writes them so.
+    dev.kpui.examples.apps.TimeStyle.twelveHours = { dev.kpui.examples.platform.systemClock.twelveHours }
     ShellLook.start()
     // The apps' feedback buttons: a report goes to the feedback service where one is named
     // (-Dkpui.feedbackServer=... or KPUI_FEEDBACK_SERVER), else into a mail, or an issue in the browser.

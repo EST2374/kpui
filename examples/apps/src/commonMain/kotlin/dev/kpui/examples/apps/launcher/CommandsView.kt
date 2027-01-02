@@ -7,7 +7,7 @@ import dev.kpui.skin.CurrentSkin
 
 private const val ROW = 48f
 private const val StarIcon = "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"
-private const val StopIcon = "M7 7h10v10H7z"
+private const val StopIcon = AppIcons.Stop
 
 /**
  * In place of the apps while a command is typed: the command itself, those the user kept that

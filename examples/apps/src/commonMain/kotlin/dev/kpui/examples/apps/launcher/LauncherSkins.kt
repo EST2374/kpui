@@ -1,17 +1,18 @@
 package dev.kpui.examples.apps.launcher
 
 import dev.kpui.*
+import dev.kpui.examples.apps.AppIcons
 import dev.kpui.examples.apps.reasonOf
 import dev.kpui.skin.*
 
 /** The icons of the launcher's own buttons, on a grid of 24. */
 internal object LauncherIcons {
-    const val Up = "M5 15l7-7 7 7"
+    const val Up = AppIcons.ChevronUp
     const val Wallpaper = "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4"
-    const val Plus = "M12 5v14M5 12h14"
+    const val Plus = AppIcons.Plus
     const val Widgets = "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"
-    const val Trash = "M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
-    const val Sliders = "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"
+    const val Trash = AppIcons.Trash
+    const val Sliders = AppIcons.Settings
     const val Check = "M5 12.5l4.5 4.5L19 7"
 }
 
