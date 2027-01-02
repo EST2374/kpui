@@ -1884,8 +1884,19 @@ on-screen keyboard work in the gallery's text field.
     file is shown by the desktop's program for it (`xdg-open`), and never one the desktop would
     start. The native program unpacks zip files and makes none yet (Okio reads them only), and
     shows no previews of pictures.
-  - Next: the calendars fetched from the web, whose requests `examples/platform` can make
-    already; then zip files made on Linux and the pictures' previews in the files.
+  - Done 2027-01-02: the calendars fetched from the web (`SubscribedCalendars`), which the entry
+    of the calendar above left with the JVM. They are common code, and `kpui-calendar` shows
+    them when it has a folder: kept through `Folder`, each in the folder and under the name the
+    JVM's app gave it (the start of a SHA-256 of its address, Java's on the JVM and okio's
+    elsewhere), so the two programs show the same subscriptions of a folder. Without a JVM they
+    are fetched by `examples/platform`'s `httpGet` (`WebCalendarFetch`): at protected addresses
+    only, and with a new limit on what an answer may weigh, a calendar's ten million bytes,
+    counted as they arrive and once more unpacked. The JVM's desktop app and Android keep their
+    own client (`UrlCalendarFetch`), which also follows an old `http:` link. What an address is
+    the app decides itself now, as strictly as `java.net.URI` did, which a test holds it to. The
+    native program reminds of none of their events yet and opens no `webcal:` link.
+  - Next: zip files made on Linux and the pictures' previews in the files; then one storage on
+    Okio under the files of the JVM, Android and Linux, in place of the two that are kept alike.
 - [ ] Part 6, Ubuntu Touch and Sailfish OS (added 2026-12-27; large): after FuriOS.
   Sailfish has `xdg_shell`, without which SDL3 opens no window, only since
   [5.1](https://forum.sailfishos.org/t/release-notes-pispala-5-1-0-11/29751), and the Jolla

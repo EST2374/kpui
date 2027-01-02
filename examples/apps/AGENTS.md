@@ -59,8 +59,9 @@ The root `AGENTS.md` applies; besides it:
   files of an app that has not moved which one that has needs (the maps' tiles under the weather's
   radar, the launcher's large clock, the store of folders under the
   calendars and the contacts' cards). A view of a moved app names what stays with the JVM by an
-  interface (`CalendarAccount` and `CalendarSubscriptions` for the calendar's sync and its calendars
-  from the web, as `NotesAccount` for the notes'). The files' storage on a disk is written once per
+  interface (`CalendarAccount` for the calendar's sync, as `NotesAccount` for the notes'). The calendars
+  from the web are common (`SubscribedCalendars`, fetched by `WebCalendarFetch` on `examples/platform`'s
+  `httpGet`); only the client the JVM's desktop app and Android fetch them with stays there (`UrlCalendarFetch`). The files' storage on a disk is written once per
   system behind `FileSource`, `DiskFiles` in `src/jvmMain` and `LinuxFiles` in `examples/apps-native`: a rule
   one of them keeps (no path, link or zip entry leads out of the folder, a zip leaves room on the disk,
   the trash's layout, a tapped file is never started) is kept by both, with a test each. To move an app, add it
@@ -68,7 +69,7 @@ The root `AGENTS.md` applies; besides it:
   add its program, or, where Linux has nothing yet to give it (calls, messages, a camera), a test in
   `examples/apps-native`'s `MovedAppsTest` that opens it there on what it makes up. Its tests that drive a window stay in `src/desktopTest`; those of its model alone
   go to `src/commonTest`, which runs on Linux and, through `examples/isle-web`, in a browser too
-  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`, `CalendarOnEverySystemTest`, `WebPagesTest`, `FilesOpenedTest`). What neither can see, the files and the
+  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`, `CalendarOnEverySystemTest`, `WebCalendarsOnEverySystemTest`, `WebPagesTest`, `FilesOpenedTest`). What neither can see, the files and the
   drawing on Linux, is tested in `examples/platform` and `examples/apps-native`. `Decimal` and `Zone`
   are Java's `BigDecimal` and `TimeZone` on the JVM (`actual typealias`), so an app that has not moved
   hands its own to one that has; elsewhere they are written in Kotlin, and `examples/platform`'s tests

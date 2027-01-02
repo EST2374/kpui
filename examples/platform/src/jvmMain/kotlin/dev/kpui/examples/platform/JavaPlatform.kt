@@ -38,6 +38,8 @@ actual val systemCountry: String get() = java.util.Locale.getDefault().country
 
 actual fun sha1(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-1").digest(bytes)
 
+actual fun sha256(bytes: ByteArray): ByteArray = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+
 actual fun memoryLeft(): Long? = Runtime.getRuntime().let { it.maxMemory() - (it.totalMemory() - it.freeMemory()) }
 
 // The JVM keeps such text as its bytes, so this is a copy and no work for each character.

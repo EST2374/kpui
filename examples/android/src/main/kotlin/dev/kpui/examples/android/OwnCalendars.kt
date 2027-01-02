@@ -36,6 +36,7 @@ import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.RemindLater
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
+import dev.kpui.examples.apps.calendar.UrlCalendarFetch
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.platform.JavaFolder
 import java.io.File
@@ -72,7 +73,7 @@ class OwnCalendars private constructor(private val context: Context) {
     val sync = CalendarSync(stored, phoneBackend(context), FileSyncStore(File(folder, ".kpui-sync.json")))
 
     /** The calendars that others publish on the web. They only show, and remind where the user asked for it. */
-    val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
+    val web = SubscribedCalendars(JavaFolder(File(folder, SubscribedCalendars.FOLDER)), UrlCalendarFetch())
 
     /** The birthdays of the phone's contacts, once the user wants them here. */
     val birthdays = BirthdayCalendar(AndroidBirthdays(context), CalendarAlarms.settings)
