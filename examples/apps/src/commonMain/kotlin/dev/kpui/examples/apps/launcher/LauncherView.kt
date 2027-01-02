@@ -581,7 +581,7 @@ class LauncherView(
         id("kids")
         // In the surface's flow, which keeps it out of the system bars already.
         flex1(); col(); gap(20.px); px(20.px); pt(24.px); pb(16.px)
-        textShadow(groundOfText(model.homeTone))
+        textShadow(groundOfText())
         div {
             col(); gap(2.px); flexNone()
             clockText(model.time, 56f)
@@ -791,7 +791,7 @@ class LauncherView(
         }
         // Light text gets a soft dark shadow, as on Android's launchers, so that it reads on a
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
-        if (fillOf("home") == null) textShadow(groundOfText(model.homeTone))
+        if (fillOf("home") == null) textShadow(groundOfText())
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (model.editing) model.stopEditing() }
         // An element that takes clicks is read as one button, everything inside it merged into
@@ -1302,7 +1302,7 @@ class LauncherView(
      */
     private fun ParentElement.clockWidget(atTop: Boolean) = div {
         id("clock")
-        val tone = if (atTop && fillOf("home") == null) model.topTone else model.homeTone
+        val tone = if (atTop && homeGround() == null) model.topTone else model.homeTone
         val worn = if (tone == model.homeTone) null else look.worn.over(wallpaperColor(tone))
         if (worn != null) textShadow(groundOfText(tone))
         val settings = model.settings
@@ -2837,7 +2837,7 @@ class LauncherView(
      * tell whether they are light, and a picture that is neither light nor dark as a whole can be
      * light where the clock is: there the shadow is a stronger one.
      */
-    private fun groundOfText(tone: WallpaperTone): TextShadow = when (tone) {
+    private fun groundOfText(tone: WallpaperTone = model.homeTone): TextShadow = when (tone) {
         WallpaperTone.Light -> TextShadow.None
         WallpaperTone.Bright -> LabelGlow
         WallpaperTone.Dark -> LabelShadow
