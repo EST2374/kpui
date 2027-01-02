@@ -412,7 +412,8 @@ class DeparturesTest {
         opened.tapAt(300.0, 0.0)
         val names = window.find { it.isVisible && it.text.orEmpty().startsWith("Hammersmith") }
         val destinations = window.find { it.isVisible && (it.text == "Lighthouse" || it.text == "West Beach") }
-        assertTrue(names.isNotEmpty() && names.size == destinations.size, "${names.size} names, ${destinations.size} destinations: ${window.find { it.isVisible && it.text != null }.map { it.text }}")
+        // Of the row that the sheet's edge cuts through, the destination can show while the badge, in its middle, does not.
+        assertTrue(names.isNotEmpty() && destinations.size - names.size in 0..1, "${names.size} names, ${destinations.size} destinations: ${window.find { it.isVisible && it.text != null }.map { it.text }}")
         for ((name, destination) in names zip destinations) {
             assertTrue(name.bounds.right < destination.bounds.x, "${name.bounds} covers ${destination.bounds}")
             assertTrue(destination.bounds.width > 60f, "the destination is cut to ${destination.bounds.width}")
