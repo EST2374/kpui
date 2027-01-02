@@ -19,15 +19,15 @@ val skikoRuntime: String by extra
 // the apps' folders are commonMain, which the compiler keeps free of `java.*`. The other apps lie
 // in the same folder and are compiled as jvmMain, for the JVM's desktop and Android. An app that
 // moves is added here; its few files that need the JVM go to src/jvmMain.
-val movedApps = setOf("calculator", "calendar", "camera", "clock", "contacts", "db", "health", "links", "logs", "messages", "notes", "pdf", "phone", "settings", "skin", "statusbar", "steps", "weather")
+val movedApps = setOf("calculator", "calendar", "camera", "clock", "contacts", "db", "files", "health", "links", "logs", "messages", "notes", "pdf", "phone", "settings", "skin", "statusbar", "steps", "weather")
 val appsFolder = "dev/kpui/examples/apps"
 
 // Of an app that has not moved, what those that have need of it: the maps' tiles, which lie under
-// the weather's rain, the files' icons and sizes for the messages and the settings, the
-// launcher's large clock for the status bar's panel, and the folders of files in which the
-// calendars and the contacts are kept (what keeps them in step with a server stays behind).
+// the weather's rain, the launcher's large clock for the status bar's panel, and the folders of
+// files in which the calendars and the contacts are kept (what keeps them in step with a server
+// stays behind).
 val movedFiles = listOf("LegMode", "MapCamera", "MapStyle", "MapTiles", "TileNames", "TilePainter", "VectorTile", "VectorTiles").map { "maps/$it.kt" } +
-    listOf("files/FileIcons.kt", "files/Sizes.kt", "launcher/ClockText.kt", "sync/FolderStore.kt")
+    listOf("launcher/ClockText.kt", "sync/FolderStore.kt")
 
 kotlin {
     jvm("desktop") {
