@@ -47,6 +47,16 @@ object PathText {
     /** The path of [name] inside [folder]. */
     fun child(folder: String, name: String): String = if (folder.endsWith('/') || folder.endsWith('\\')) folder + name else "$folder/$name"
 
+    /**
+     * The absolute [path], which another program wrote, in the spelling of the paths below [folder]:
+     * without `..`, and on [folder]'s drive with the same letter, which some write small (`c:/src`).
+     */
+    fun spelledAs(path: String, folder: String): String {
+        val whole = if (".." in path.split('/', '\\')) normalize(path) else path
+        val drive = drive(folder)
+        return if (drive.isNotEmpty() && drive(whole).equals(drive, ignoreCase = true)) drive + whole.substring(drive.length) else whole
+    }
+
     /** Whether [path] is somewhere below [folder]; a folder is not inside itself. */
     fun isInside(path: String, folder: String): Boolean {
         val base = folder.trimEnd('/', '\\')
