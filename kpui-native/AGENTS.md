@@ -12,7 +12,8 @@ fontconfig) and `mingwMain` (the `HWND` surface and AccessKit's adapter on it, D
 
 - Each OS builds its own targets, since the bindings come from the build machine's headers:
   Linux `linuxX64` and `linuxArm64`, Windows `mingwX64` (only with `-Pkpui.allNativeTargets`,
-  which the libraries' Windows targets need) against MSYS2's `mingw64` packages; see
+  which the libraries' Windows targets need) against MSYS2's `ucrt64` packages, whose C
+  runtime is not the program's own: hand no `FILE*` and no memory to free across; see
   `docs/WINDOWS-MACOS.md` ("Kotlin/Native on Windows"). C's `long` is 32 bits there: FreeType's
   `FT_Long` and `FT_Pos` are `Int` on Windows and `Long` on Linux, so pass them with
   `convert()`. A `.def` names Linux-only linker options as `linkerOpts.linux`.

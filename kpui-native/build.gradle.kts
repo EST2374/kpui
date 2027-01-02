@@ -26,11 +26,10 @@ val nativeLibraries = listOf("freetype2", "harfbuzz", "icu-uc", "libpng")
 // fails the build on a process that cannot start, caught or not.
 val linuxHost = System.getProperty("os.name").lowercase().contains("linux")
 val windowsHost = System.getProperty("os.name").lowercase().contains("windows")
-// On Windows the libraries are MSYS2's MinGW-w64 packages of its mingw64 environment, which, like
-// Kotlin/Native's own MinGW toolchain, link against msvcrt (ucrt64's would mix two C runtimes):
-//   pacman -S mingw-w64-x86_64-{freetype,harfbuzz,icu,libpng,sdl3,pkgconf}
-// MSYS2 is looked for in C:/msys64 unless -Pkpui.msys2=<its directory> says otherwise.
-val mingwPrefix: File = File(providers.gradleProperty("kpui.msys2").getOrElse("C:/msys64"), "mingw64")
+// On Windows the libraries are MSYS2's, of its ucrt64 environment (gradle/msys2.gradle.kts says
+// which packages, where they are looked for and why their C runtime may differ from ours).
+val mingwPrefix = rootProject.extra["msys2Prefix"] as File
+val windowsImportLibraries = rootProject.extra["windowsImportLibraries"] as File
 // mingwX64 needs the libraries' Windows targets, which are there only with -Pkpui.allNativeTargets,
 // and MSYS2's pkg-config. Without it the target is left out, so that a Windows machine without
 // MSYS2 (CI's runners) still builds the other modules' Windows targets: the configuration cache
@@ -185,7 +184,7 @@ kotlin {
         }
         binaries.all {
             // wgpu-native's Windows release is built with MSVC; the MinGW linker takes its import library.
-            linkerOpts("-L${mingwPrefix.resolve("lib")}", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
+            linkerOpts("-L$windowsImportLibraries", wgpuNativeDirectory.resolve("lib/wgpu_native.dll.lib").path)
         }
     }
 
@@ -226,7 +225,7 @@ tasks.matching { it.name.startsWith("link") && it.name.endsWith("LinuxArm64") }.
 }
 // The tests load AccessKit from where the build fetched it.
 tasks.matching { it.name.startsWith("link") && !it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchAccessKit") }
-tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit") }
+tasks.matching { it.name.startsWith("link") && it.name.endsWith("MingwX64") }.configureEach { dependsOn(":fetchWgpuNative", ":fetchAccessKit", ":collectWindowsImportLibraries") }
 
 mavenPublishing {
     pom {

@@ -19,6 +19,8 @@ val allNativeTargets = providers.gradleProperty("kpui.allNativeTargets").map { i
 apply(from = "gradle/wgpu-native.gradle.kts")
 // AccessKit's C library, for kpui-native's screen reader support.
 apply(from = "gradle/accesskit.gradle.kts")
+// Where MSYS2's libraries are, which kpui-native's mingwX64 target is built against on Windows (M6).
+apply(from = "gradle/msys2.gradle.kts")
 // Debian's arm64 libraries, which kpui-native's linuxArm64 target links and runs with (M11).
 apply(from = "gradle/linux-arm64-sysroot.gradle.kts")
 

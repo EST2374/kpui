@@ -1099,8 +1099,8 @@ host.
   `kpui-gpu` pass as Windows programs (364 and 23). `kpui-native` builds `mingwX64` on Windows
   with fontconfig shipped along, the first of the two ways above: FreeType, HarfBuzz,
   fontconfig, ICU, libpng and SDL3 are MSYS2's mingw64 packages, which link against msvcrt as
-  Kotlin/Native's toolchain does, and wgpu-native's MSVC release is linked through its import
-  library. The code all systems share is in `nativeMain`; `Platform.kt` holds what differs: the
+  Kotlin/Native's toolchain does (ucrt64's since January 2027, when mingw64 had lost two of them:
+  `gradle/msys2.gradle.kts`), and wgpu-native's MSVC release is linked through its import library. The code all systems share is in `nativeMain`; `Platform.kt` holds what differs: the
   WebGPU surface (the window's `HWND` there), the screen reader adapter,
   and how a weight a family lacks is chosen (on Windows the nearest on the OpenType scale, ties
   going heavier, as DirectWrite and so the JVM's Skia choose it: Segoe UI's Medium is its
