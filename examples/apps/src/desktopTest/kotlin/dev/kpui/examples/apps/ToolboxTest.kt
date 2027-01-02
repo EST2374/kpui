@@ -65,6 +65,19 @@ class ToolboxTest {
     }
 
     @Test
+    fun aLineAboutAnAppThatDoesNotFitEndsInAnEllipsis() {
+        val app = ToolboxApps.all.first()
+        fun drawn(about: String): List<Byte> {
+            host?.dispose()
+            val model = ToolboxModel({ }, listOf(ToolboxApp(app.id, app.name, about, app.group, app.icon)))
+            return window(model, width = 300, height = 300).renderPng().asList()
+        }
+        // Broken by hand, so that the words of each line are known: the tile has room for two.
+        val cut = drawn("Steps, screen time\nand water\nof a made-up day")
+        assertFalse(cut == drawn("Steps, screen time\nand water"), "a line that was cut looks like one that was not")
+    }
+
+    @Test
     fun aClickStartsTheAppAndMarksItOpen() {
         val model = model()
         val window = window(model)
