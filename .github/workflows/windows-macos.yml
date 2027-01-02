@@ -57,21 +57,17 @@ jobs:
           ./gradlew --stacktrace --continue -Pkpui.allNativeTargets "-Pkpui.msys2=$MSYS2"
           :examples:editor:shared:linkDebugTestMingwX64 :kpui-native:linkDebugTestMingwX64
 
-      - name: The editor's tests
-        if: always()
-        run: |
-          cmd //c ver
-          exe=$(find examples/editor/shared/build/bin/mingwX64 -name test.exe)
-          timeout -k 5 200 "$exe" --ktest_logger=SIMPLE > all.log 2>&1 || echo "ended with $?"
-          tail -60 all.log; grep -a "^Failed" -A6 all.log | head -60 || true
-          powershell -NoProfile -Command "Get-CimInstance Win32_Process | Select ProcessId,ParentProcessId,CommandLine | Format-Table -Wrap | Out-String -Width 200" | tail -40
-          timeout -k 5 200 "$exe" --ktest_logger=SIMPLE "--ktest_filter=*aShellRunsAtAPseudoConsole*" > shell.log 2>&1 || echo "ended with $?"
-          head -c 12000 shell.log; echo; echo ----; tail -c 12000 shell.log
-
       - name: The emoji test
         if: always()
-        env:
-          MSYS2: ${{ steps.msys2.outputs.msys2-location }}
         run: |
           exe=$(find kpui-native/build/bin/mingwX64 -name test.exe)
-          PATH="$(cygpath "$MSYS2")/ucrt64/bin:$PATH" timeout 100 "$exe" --ktest_logger=SIMPLE "--ktest_filter=*NativeTextTest*" || true
+          cp "$exe" kpui-native/t.exe; cd kpui-native
+          PATH="$(cygpath "${{ steps.msys2.outputs.msys2-location }}")/ucrt64/bin:$PATH" timeout 100 ./t.exe --ktest_logger=SIMPLE "--ktest_filter=*NativeTextTest*:*aFileLetGo*" || true
+
+      - name: Native tests and the zips
+        env:
+          MSYS2: ${{ steps.msys2.outputs.msys2-location }}
+        run: >-
+          ./gradlew --stacktrace --continue -Pkpui.allNativeTargets "-Pkpui.msys2=$MSYS2"
+          :examples:desktop:screenshots :kpui-native:mingwX64Test :examples:native:windowsZip
+          :examples:editor:shared:mingwX64Test :examples:editor:native:windowsZip

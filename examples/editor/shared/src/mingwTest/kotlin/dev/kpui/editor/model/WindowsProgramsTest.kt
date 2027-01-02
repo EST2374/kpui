@@ -84,7 +84,7 @@ class WindowsProgramsTest {
         // What a command prints until it ends, and its code.
         suspend fun printed(command: List<String>, columns: Int = 80, rows: Int = 24): Pair<String, Int> {
             val out = StringBuilder()
-            val code = withTimeout(30_000) { PtyShell(Told(WindowsPty(command, "C:/Windows", columns, rows))).run { out.append(it.decodeToString()) } }
+            val code = withTimeout(30_000) { PtyShell(WindowsPty(command, "C:/Windows", columns, rows)).run { out.append(it.decodeToString()) } }
             return out.toString() to code
         }
         // A console of the size asked for, in the folder asked for, and the exit code.
@@ -95,7 +95,6 @@ class WindowsProgramsTest {
         assertTrue("100 30 C:\\Windows" in sized, sized)
         assertEquals(7, code)
 
-println("DIAG TEST before: // A lot of output: all o")
         // A lot of output: all of it, in order, to its end. A pseudo-console is a screen that
         // sends what it shows, so lines that scroll past between two of its frames need not be
         // sent at all: on a busy machine (the whole suite, 2026-12-26) one in the middle was
@@ -109,25 +108,27 @@ println("DIAG TEST before: // A lot of output: all o")
         assertTrue(lines.size > 4000, "${lines.size} lines of 5000")
         println("WINDOWS pseudo-console: ${lines.distinct().size} of 5000 lines")
 
-println("DIAG TEST before: // Typed at, made larger")
         // Typed at, made larger, and hung up on.
         coroutineScope {
-            val shell = PtyShell(Told(WindowsPty(listOf(WindowsPrograms.find("pwsh") ?: powershell, "-NoLogo"), "C:/Windows", 80, 24)))
+            val shell = WindowsShells.start("C:/Windows", 80, 24)
             val out = StringBuilder()
             val running = async { shell.run { out.append(it.decodeToString()) } }
-            suspend fun until(text: String) = withTimeout(30_000) { while (text !in out) delay(5) }
-            shell.send("echo ('re' + 'ady')\r".encodeToByteArray())
-            until("ready")
-println("DIAG TEST before: shell.resize(120, 40)")
-            shell.resize(120, 40)
-            shell.send("echo ('' + \$Host.UI.RawUI.WindowSize.Width + 'x' + \$Host.UI.RawUI.WindowSize.Height)\r".encodeToByteArray())
-            until("120x40")
-println("DIAG TEST before: // More than one write ta")
-            // More than one write takes, in one paste.
-            shell.send(("\$t = '" + "x".repeat(99_999) + "'; echo ('' + \$t.Length + ' long')\r").encodeToByteArray())
-            until("99999 long")
-println("DIAG TEST before: shell.hangUp()")
-            shell.hangUp()
+            suspend fun until(text: String, millis: Long = 30_000) = withTimeout(millis) { while (text !in out) delay(5) }
+            try {
+                shell.send("echo ('re' + 'ady')\r".encodeToByteArray())
+                until("ready")
+                shell.resize(120, 40)
+                shell.send("echo ('' + \$Host.UI.RawUI.WindowSize.Width + 'x' + \$Host.UI.RawUI.WindowSize.Height)\r".encodeToByteArray())
+                until("120x40")
+                // More than one write takes, in one paste. PowerShell shows the line anew for every
+                // few characters of it, which took 24 s for 100,000 of them on an idle runner.
+                shell.send(("\$t = '" + "x".repeat(69_999) + "'; echo ('' + \$t.Length + ' long')\r").encodeToByteArray())
+                until("69999 long", 180_000)
+            } finally {
+                // Nothing else ends the shell: without this the test would wait for it for good
+                // where it should fail.
+                shell.hangUp()
+            }
             // Ended with the console, whatever code Windows gives for that.
             withTimeout(30_000) { running.await() }
         }
@@ -148,19 +149,4 @@ println("DIAG TEST before: shell.hangUp()")
             WindowsBrowser.opener = own
         }
     }
-}
-
-// Says what is asked of a terminal and when it answers.
-private class Told(private val pty: PtyCalls) : PtyCalls by pty {
-    private val began = kotlin.time.TimeSource.Monotonic.markNow()
-    private var said = 0
-    private fun <T> told(what: String, block: () -> T): T {
-        val first = said++ < 300 || what == "close"
-        if (first) println("DIAG ${began.elapsedNow()} $what ...")
-        return block().also { if (first) println("DIAG ${began.elapsedNow()} $what -> $it") }
-    }
-    override fun wait(writing: Boolean) = told("wait $writing") { pty.wait(writing) }
-    override fun read(buffer: ByteArray, offset: Int) = told("read") { pty.read(buffer, offset) }
-    override fun write(bytes: ByteArray, offset: Int) = told("write ${bytes.size - offset}") { pty.write(bytes, offset) }
-    override fun close() = told("close") { pty.close() }
 }
