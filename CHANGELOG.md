@@ -92,6 +92,9 @@ API is (docs/STABILITY.md). Unreleased changes collect at the top until the next
 - `kpui-core`: `VirtualClock.awaitBackground`, and with it `settle()`, waits for up to two seconds
   instead of 0.2 for a coroutine whose thread is held up while it hands a result back. On a busy
   machine a test could go on before that and fail now and then.
+- `kpui-core`: `VirtualClock.awaitBackground`, and with it `settle()`, on the JVM and Android also waits
+  for a thread that stands at a lock while it hands a result back. A test could go on before that on a
+  busy machine and fail now and then.
 - `kpui-core`: `fadeFoot(height)` on a scroll container or a list lets what goes on below its foot
   fade out into the colour behind it instead of being cut at an edge: for a page above a bar that
   stays, tabs or the field for a message. The fade shrinks away as the content comes to its end,

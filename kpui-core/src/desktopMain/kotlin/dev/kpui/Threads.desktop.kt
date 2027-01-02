@@ -3,6 +3,7 @@ package dev.kpui
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.locks.LockSupport
 import java.util.concurrent.locks.ReentrantLock
 
 internal actual fun currentThread(): Any = Thread.currentThread()
@@ -31,6 +32,11 @@ internal actual fun othersAtWork(): Boolean {
     // The workers of Dispatchers.Default and IO; one that has nothing to do is parked.
     return threads.any {
         it != null && it !== Thread.currentThread() && it.name.startsWith("DefaultDispatcher-worker") &&
-            (it.state == Thread.State.RUNNABLE || it.state == Thread.State.BLOCKED)
+            (it.state == Thread.State.RUNNABLE || it.state == Thread.State.BLOCKED || waitsForALock(it))
     }
 }
+
+// A thread at a ThreadLock is parked like one that has nothing to do, and stays so after the lock is
+// free until the system lets it run. It may be handing a coroutine back, which takes that lock.
+private fun waitsForALock(thread: Thread): Boolean =
+    LockSupport.getBlocker(thread)?.javaClass?.name?.startsWith(ReentrantLock::class.java.name) == true

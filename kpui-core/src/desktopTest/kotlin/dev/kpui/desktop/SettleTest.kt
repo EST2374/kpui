@@ -1,7 +1,9 @@
 package dev.kpui.desktop
 
 import dev.kpui.*
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,6 +11,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CopyableThrowable
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
@@ -118,6 +121,24 @@ class SettleTest {
         val model = FailsSlowly(600)
         clock.awaitBackground()
         assertEquals("Failed", model.said)
+    }
+
+    @Test
+    fun aThreadThatWaitsForTheLockToHandAResultBackIsAtWork() {
+        // The lock is taken for a moment at a time, but on a busy machine the thread that waits for
+        // it runs again only long after, and until then nothing else tells of its coroutine.
+        val worker = CompletableFuture<Thread>()
+        Kpui.exclusive {
+            CoroutineScope(Dispatchers.IO).launch {
+                worker.complete(Thread.currentThread())
+                Kpui.exclusive { }
+            }
+            val thread = worker.get(10, TimeUnit.SECONDS)
+            val until = System.nanoTime() + 10_000_000_000
+            while (thread.state != Thread.State.WAITING && System.nanoTime() < until) Thread.sleep(1)
+            assertEquals(Thread.State.WAITING, thread.state)
+            assertTrue(othersAtWork())
+        }
     }
 
     private class Sliding : View() {
