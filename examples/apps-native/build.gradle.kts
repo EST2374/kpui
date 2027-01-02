@@ -10,7 +10,7 @@ plugins {
 // Run the notes with ./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64, with
 // -PrunArgs=--folder=/path/to/notes for a folder of Markdown files instead of made-up ones; the others
 // likewise, runCalculatorReleaseExecutableLinuxX64 and so on.
-val apps = listOf("calculator", "calendar", "clock", "notes", "weather")
+val apps = listOf("calculator", "calendar", "clock", "logs", "notes", "weather")
 
 val wgpuNativeDirectory = rootProject.extra["wgpuNativeDirectory"] as File
 val accessKitDirectory = rootProject.extra["accessKitDirectory"] as File

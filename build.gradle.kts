@@ -164,7 +164,7 @@ tasks.register("verifyLinuxArm64") {
     dependsOn(":examples:shell:linkDebugExecutableLinuxArm64")
     // The apps without a JVM: what they need of the system, tried there, and their programs.
     dependsOn(":examples:platform:linuxArm64Test", ":examples:apps:linuxArm64Test")
-    for (app in listOf("Calculator", "Calendar", "Clock", "Notes", "Weather")) dependsOn(":examples:apps-native:link${app}DebugExecutableLinuxArm64")
+    for (app in listOf("Calculator", "Calendar", "Clock", "Logs", "Notes", "Weather")) dependsOn(":examples:apps-native:link${app}DebugExecutableLinuxArm64")
     dependsOn(":kpui-components:compileKotlinLinuxArm64")
     // The native gallery pictures are held against the JVM's screenshots, as on x86-64.
     dependsOn(":examples:desktop:screenshots")
