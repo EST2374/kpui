@@ -443,7 +443,7 @@ class FeedbackButton(
         FeedbackKind.Other -> "What would you like to tell us?"
     }
 
-    private companion object {
+    internal companion object {
         /** A speech bubble with a line in it. */
         const val FeedbackIcon = "M4 6h16v11H9l-5 4zM8 10.5h8M8 13.5h5"
     }

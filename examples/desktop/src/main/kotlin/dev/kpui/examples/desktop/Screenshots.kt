@@ -2063,10 +2063,12 @@ private fun appShots(shot: Shot) {
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null) {
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null, skin: String = "kpui", look: Boolean = false) {
         val model = dev.kpui.examples.apps.notes.NotesModel()
+        val skins = dev.kpui.examples.apps.notes.notesSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
         for ((note, colour) in colours) model.setColor(note, colour)
-        shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+        shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it), skins = skins) }) { window ->
+            if (look) skins.open()
             model.start()
             window.advance(0)
             if (open != null) {
@@ -2108,8 +2110,8 @@ private fun appShots(shot: Shot) {
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
     notes("notes-long-title", 390, 800, ThemeMode.Light, open = "trip.md", title = "Weekend in Salzburg, with a day at the lakes of the Salzkammergut")
-    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("insert"))
-    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("insert", "insert-components"))
+    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("note.insert"))
+    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("note.insert", "insert-components"))
     notes("notes-wide", 900, 700, ThemeMode.Light)
     notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
@@ -2124,13 +2126,24 @@ private fun appShots(shot: Shot) {
     )
     notes("notes-coloured", 390, 800, ThemeMode.Light, colours = tints)
     notes("notes-coloured-dark", 390, 800, ThemeMode.Dark, open = "trip.md", colours = tints)
+    // The same in the skins that come with them (docs/SKINS.md).
+    for (skin in listOf("Paper", "Dock", "Index")) {
+        val name = "notes-skin-${skin.lowercase()}"
+        notes(name, 390, 800, ThemeMode.Light, skin = skin)
+        notes("$name-open", 390, 800, ThemeMode.Light, open = "trip.md", skin = skin)
+        notes("$name-read-dark", 390, 800, ThemeMode.Dark, open = "talk.md", read = true, skin = skin)
+        notes("$name-coloured-dark", 390, 800, ThemeMode.Dark, colours = tints, skin = skin)
+        notes("$name-wide", 900, 700, ThemeMode.Light, open = "trip.md", skin = skin)
+        notes("$name-low", 800, 360, ThemeMode.Light, open = "trip.md", skin = skin, colours = tints)
+    }
+    notes("notes-skins", 390, 800, ThemeMode.Light, skin = "Dock", look = true)
     // The export: the list's menu, and the bar that says how it went.
     run {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         shot("notes-export", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
-            window.click("list-menu")
+            window.click("list.menu")
             window.advance(0)
         }
     }

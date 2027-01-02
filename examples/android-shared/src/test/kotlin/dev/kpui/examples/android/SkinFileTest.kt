@@ -9,11 +9,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import dev.kpui.examples.apps.notes.NotesScreen
 import dev.kpui.skin.SkinHost
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.runner.RunWith
@@ -22,7 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
-/** A skin that another app opens with the calculator or the phone, or shares with it (SkinFiles.kt). */
+/** A skin that another app opens with the calculator, the phone or the notes, or shares with it (SkinFiles.kt). */
 @RunWith(RobolectricTestRunner::class)
 class SkinFileTest {
     private val app: Application = RuntimeEnvironment.getApplication()
@@ -86,6 +88,25 @@ class SkinFileTest {
         assertNull(skins.offer)
     }
 
+    /** The notes take texts and pictures from other apps as new notes, and a skin as a skin. */
+    @Test
+    fun aSkinSharedWithTheNotesIsNoNote() {
+        Robolectric.setupContentProvider(Chat::class.java, "org.example.chat")
+        val file = Uri.parse("content://org.example.chat/notes.json")
+        val intent = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, file)
+        val notes = Robolectric.buildActivity(NotesActivity::class.java, intent).create()
+        val skins = notes.get().skins
+        skins.awaitOffer()
+        assertEquals("Harbour", skins.offer?.check?.skin?.name)
+        assertEquals(NotesScreen.List, notes.get().model.nav.top)
+        notes.destroy()
+        val words = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Buy milk")
+        val note = Robolectric.buildActivity(NotesActivity::class.java, words).create()
+        assertFalse(note.get().skins.isOpen)
+        assertNotEquals(NotesScreen.List, note.get().model.nav.top)
+        note.destroy()
+    }
+
     /** A chat with a skin somebody sent. */
     class Chat : ContentProvider() {
         override fun onCreate(): Boolean = true
@@ -95,7 +116,11 @@ class SkinFileTest {
         override fun getType(uri: Uri): String = "application/json"
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-            val app = if (uri.lastPathSegment == "phone.json") "phone" else "calculator"
+            val app = when (uri.lastPathSegment) {
+                "phone.json" -> "phone"
+                "notes.json" -> "notes"
+                else -> "calculator"
+            }
             val skin = """{ "format": 1, "app": "$app", "contract": 1, "id": "com.example.harbour", "name": "Harbour", "tokens": { "corners": "round" } }"""
             val file = File(context!!.cacheDir, "harbour.json").apply { writeText(skin) }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

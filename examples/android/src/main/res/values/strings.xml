@@ -11,6 +11,7 @@
     <string name="calculator_name">kpui Calculator</string>
     <string name="calculator_skin">Skin for kpui Calculator</string>
     <string name="phone_skin">Skin for kpui Phone</string>
+    <string name="notes_skin">Skin for kpui Notes</string>
     <string name="camera_name">kpui Camera</string>
     <string name="notes_name">kpui Notes</string>
     <string name="weather_name">kpui Weather</string>

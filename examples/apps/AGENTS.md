@@ -82,6 +82,8 @@ The root `AGENTS.md` applies; besides it:
   The phone's dial pad and call pages are the same (`PhoneSkins.kt`, `PhoneContract`): a new button of
   a call gets a slot, or takes another's place with `insteadOf`, and every skin is measured again by
   `PhoneSkinTest`. On Android the phone, its calls and the call page share one `SkinHost` (`PhoneCalls.skins`).
+  The notes' list and an open note too (`NotesSkins.kt`, `NotesContract`, `NotesSkinTest`): what the app draws in
+  a part takes its look from a role (`lookOf("card")`), and what hangs from a button goes into `holds`.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

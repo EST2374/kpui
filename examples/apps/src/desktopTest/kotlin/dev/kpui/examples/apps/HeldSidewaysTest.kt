@@ -148,15 +148,15 @@ class HeldSidewaysTest {
         window.settle()
         window.window.textInput("Milk\nBread and butter")
         window.settle()
-        window.press("add-item")
+        window.press("note.checklist")
         val draft = model.draft!!
         val item = window.find { it.key == "remove-${draft.focused}" && it.isVisible }.single()
-        val bar = window.boundsOf("add-item")
+        val bar = window.boundsOf("note.checklist")
         assertTrue(item.bounds.top >= page.top && item.bounds.bottom <= bar.top + 0.5f, "the item at ${item.bounds} between the status bar and $bar")
-        assertTrue(window.find { it.key == "note-back" && it.isVisible }.isEmpty(), "the bar over it makes room")
+        assertTrue(window.find { it.key == "note.back" && it.isVisible }.isEmpty(), "the bar over it makes room")
         keyboard(0f)
         window.settle()
-        window.whole("note-back")
+        window.whole("note.back")
         model.release()
     }
 

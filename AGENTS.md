@@ -40,7 +40,7 @@ new contributors.
 | Film the island at the top of the site's start page into `site/images/island/` (needs ffmpeg, takes about a quarter of an hour; `-Pat=0,5` writes only the frames at those seconds) | `./gradlew :examples:desktop:siteIsland` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| The calculator (or the phone, `--app=phone`) in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
+| The calculator (or the phone or the notes, `--app=phone`, `--app=notes`) in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
 | Run the example chat, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runLauncher` / `runCalendar` / `runHealth` |
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |

@@ -29,6 +29,7 @@ import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.notesSkins
 import dev.kpui.examples.apps.pdf.PdfModel
 import dev.kpui.examples.apps.pdf.PdfOpening
 import dev.kpui.examples.apps.pdf.PdfSource
@@ -169,7 +170,7 @@ internal val webApps: List<WebApp> = listOf(
         val model = NotesModel(keptNotes(settings), settings, BrowserDates, platform)
         // What another page of the site wrote meanwhile is read when this one is looked at again.
         onPage(shown = model::start, hidden = model::saveNow)
-        RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
+        RunningApp(NotesView(model, skins = notesSkins(settings)), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
         // A call placed here is made up too: it is answered, goes on until it is hung up, and is in the log then.

@@ -2384,7 +2384,9 @@ frame, each write rendering every view of both again.
 - **The engine** (`skinned`): turns an arrangement into the usual elements, each slot connected to the
   app by `bind`. A slot has a `movableId`, so with another arrangement it is the same element in
   another box and keeps its `ElementState`. `SkinHost` holds the choice in a `state` of its own, and
-  `SkinThemes` makes it a theme, so a switch is one assignment and an ordinary new render.
+  `SkinThemes` makes it a theme, so a switch is one assignment and an ordinary new render. A `Page` is the
+  components' `underTop` with its bars at either end and where the skin has them: the engine adds up their
+  heights and hands them to the part that scrolls (`SlotLook.inset`).
 - **The validator** (`SkinValidator`) uses the engine itself: it lays the screen out in a `Window` whose
   host shows nothing and asks it for the boxes of the slots. So what was measured is what is drawn, however
   an arrangement is nested. Its text system knows no fonts, or a skin would pass on one machine and fail

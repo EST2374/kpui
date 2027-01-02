@@ -222,7 +222,10 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val sync = folder?.let {
                 dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
-            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync) }.also { model.start() }.whenClosed {
+            val skins = dev.kpui.examples.apps.notes.notesSkins(Kpui.settings("notes"))
+            skins.followFile(args)
+            window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync, skins = skins) }.also { model.start() }.whenClosed {
+                skins.release()
                 // The note being written is saved by it, and is on the disk before the program ends.
                 model.release()
                 sync?.release()
