@@ -589,6 +589,27 @@ class SyncTest {
     }
 
     @Test
+    fun theAccountsPageRunsOnUnderItsTitle() {
+        server.addUser("anna", "secret-password")
+        val laptop = device("Laptop")
+        signIn(laptop)
+        var left = 0
+        val shown = HeadlessWindow(390, 500, clock = clock) { AccountView(laptop.backend, laptop.sync, title = "Sync", onBack = { left++ }, now = { 0L }) }.also { windows += it }
+        shown.advance(100)
+        assertEquals(0f, shown.boundsOf("account").y, "the page begins at the window's top edge")
+        fun who() = shown.find { it.text?.contains("localhost") == true }.minByOrNull { it.bounds.y }?.bounds
+        val who = who()!!
+        assertTrue(who.y >= 60f, "what it shows first is below the bar: $who")
+        val title = shown.find { it.text == "Sync" && it.isVisible }.first().bounds
+        shown.window.scroll(195f, 400f, 0f, 120f)
+        shown.advance(400)
+        assertTrue((who()?.y ?: 0f) < who.y, "it scrolls")
+        assertEquals(title, shown.find { it.text == "Sync" && it.isVisible }.minBy { it.bounds.y }.bounds, "the title stays")
+        shown.click("back")
+        assertEquals(1, left)
+    }
+
+    @Test
     fun aServerWithoutPasswordsForProgramsShowsNone() {
         server.hasAppPasswords = false
         server.addUser("anna", "secret-password")

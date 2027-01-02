@@ -8,9 +8,11 @@ import dev.kpui.editor.model.GitStatus
 import dev.kpui.editor.model.NioProjectFs
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.TestDisk
+import dev.kpui.editor.model.sh
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
@@ -284,29 +286,27 @@ class GitUiTest {
     fun followsARealRepository() {
         val folder = Files.createTempDirectory("kpui-editor-git").toRealPath()
         fun run(command: String) {
-            val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
-                .directory(folder.toFile()).redirectErrorStream(true).start()
-            val said = process.inputStream.bufferedReader().readText()
-            assertEquals(0, process.waitFor(), "$command: $said")
+            sh(folder.toFile(), "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
         }
         try {
             val file: Path = folder.resolve("App.kt")
             file.writeText("one\ntwo\n")
-            val (ide, window) = open(fs = NioProjectFs, at = folder.toString())
-            ide.open(file.toString())
+            val path = file.invariantSeparatorsPathString
+            val (ide, window) = open(fs = NioProjectFs, at = folder.invariantSeparatorsPathString)
+            ide.open(path)
             pass(window, 300)
             assertNull(ide.gitStatus)
             // The repository is made, and committed to, while the project is open.
-            run("git init -q -b main && git config user.name T && git config user.email t@example.org && git add . && git commit -q -m first")
+            run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config core.autocrlf false && git add . && git commit -q -m first")
             val code = ide.activeEditor!!.code
             until(window, "the first commit") { code.committed == "one\ntwo\n" }
             assertTrue(code.lineChanges().isEmpty())
             file.writeText("one\n2\n")
-            until(window, "the change") { ide.gitStatus?.of(file.toString()) == GitChange.Modified && code.lineChanges().size == 1 }
+            until(window, "the change") { ide.gitStatus?.of(path) == GitChange.Modified && code.lineChanges().size == 1 }
             code.document.selectAll()
             code.edit(EditCommand.RollbackLines)
             ide.saveAll()
-            until(window, "the rollback on disk") { file.readText() == "one\ntwo\n" && ide.gitStatus?.of(file.toString()) == null }
+            until(window, "the rollback on disk") { file.readText() == "one\ntwo\n" && ide.gitStatus?.of(path) == null }
             run("git switch -q -c other && echo three >> App.kt && git commit -q -a -m second")
             until(window, "the second commit") { ide.gitStatus?.branch == "other" && code.committed == "one\ntwo\nthree\n" }
         } finally {

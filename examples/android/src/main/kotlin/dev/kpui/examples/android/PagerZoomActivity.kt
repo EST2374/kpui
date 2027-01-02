@@ -7,7 +7,7 @@ import dev.kpui.android.setKpuiContent
 import kotlin.math.roundToInt
 
 /**
- * A check for the framework's pager (K11) and zoom (K9) on a phone, with no icon of its own:
+ * A check for the framework's pager (K11) and zoom (K9) on a phone, in the debug build only and with no icon of its own:
  * `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.PagerZoomActivity`.
  * Thirty pages of tiles, each a view of its own inside a zoom, so that a page kept in its
  * view's cache has to follow the pager's row and the zoom.

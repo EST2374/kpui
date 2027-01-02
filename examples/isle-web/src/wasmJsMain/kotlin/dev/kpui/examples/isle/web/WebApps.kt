@@ -26,11 +26,10 @@ import dev.kpui.examples.apps.logs.SampleLogs
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.installMusicKeys
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.notesSkins
 import dev.kpui.examples.apps.pdf.PdfModel
 import dev.kpui.examples.apps.pdf.PdfOpening
 import dev.kpui.examples.apps.pdf.PdfSource
@@ -40,6 +39,7 @@ import dev.kpui.examples.apps.phone.MadeUpCalls
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PhoneWithCalls
+import dev.kpui.examples.apps.phone.phoneSkins
 import dev.kpui.examples.apps.phone.SampleCalls
 import dev.kpui.examples.apps.settings.SamplePhoneSettings
 import dev.kpui.examples.apps.settings.SettingsModel
@@ -170,7 +170,7 @@ internal val webApps: List<WebApp> = listOf(
         val model = NotesModel(keptNotes(settings), settings, BrowserDates, platform)
         // What another page of the site wrote meanwhile is read when this one is looked at again.
         onPage(shown = model::start, hidden = model::saveNow)
-        RunningApp(NotesView(model), resume = model::start, pause = model::saveNow)
+        RunningApp(NotesView(model, skins = notesSkins(settings)), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
         // A call placed here is made up too: it is answered, goes on until it is hung up, and is in the log then.
@@ -178,7 +178,7 @@ internal val webApps: List<WebApp> = listOf(
         lateinit var model: PhoneModel
         val line = MadeUpCalls(BrowserDates, log) { model.contacts.contacts }
         model = PhoneModel(host.asker, pageContacts, line, NamedCalls(log, pageContacts), BrowserDates, Kpui.settings("phone"))
-        RunningApp(PhoneWithCalls(PhoneView(model), line), resume = model::resume)
+        RunningApp(PhoneWithCalls(PhoneView(model, skins = phoneSkins(Kpui.settings("phone"))), line), resume = model::resume)
     },
     WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
         val model = PhoneModel(host.asker, pageContacts, dates = BrowserDates, settings = Kpui.settings("contacts"), contactsOnly = true)
@@ -189,10 +189,6 @@ internal val webApps: List<WebApp> = listOf(
         RunningApp(MessagesView(model), resume = model::resume, pause = model::pause)
     },
     WebApp(entry("chat", "Chat", "A messenger, with made-up conversations", ToolboxIcons.Chat, "messenger"), "People", 330f, wide = true) { RunningApp(ChatView()) },
-    WebApp(entry("music", "Music", "A player with a made-up library", ToolboxIcons.Music, "player", "songs"), "Media", 290f, wide = true) {
-        installMusicKeys()
-        RunningApp(MusicView())
-    },
     WebApp(entry("photos", "Photos", "Albums, search and an editor, for made-up pictures or a folder of yours", ToolboxIcons.Photos, "pictures", "images", "album"), "Media", 340f) { host ->
         val page = PhotosPage(host.asker, window = host.window)
         RunningApp(page, resume = page::resume, pause = page::pause)

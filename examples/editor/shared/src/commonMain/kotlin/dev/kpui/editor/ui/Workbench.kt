@@ -16,8 +16,11 @@ import dev.kpui.editor.pdf.Pdfs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.lsp.LanguageServerSpec
 import dev.kpui.editor.model.projectRoot
+import dev.kpui.editor.model.remote.SshAddress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The desktop editor's window: the [IdeView] of the project that is open, or a start screen
@@ -42,6 +45,9 @@ import kotlinx.coroutines.delay
  * project's open files with their carets, which come back when it is opened again. [home] is the user's
  * folder, written `~` in paths; [exists] says whether a path is there, for finding a file's
  * project. Paths are the system's own, as [PathText] reads them.
+ *
+ * A project on another machine opens from its address ([askForSsh], [openSsh]) where the program
+ * can reach one ([openElsewhere]); it is remembered by that address, and opened again from it.
  */
 class Workbench(
     private val fs: ProjectFs,
@@ -89,8 +95,41 @@ class Workbench(
 
     private val opensDropped get() = opensFiles || takeDropped != null
 
+    /**
+     * Connects to the project at an address that [SshAddress] reads and says what is there, or
+     * throws with the reason, which is shown; `null` leaves Open over SSH out. Set before a
+     * project opens.
+     */
+    var openElsewhere: (suspend (address: SshAddress) -> ElsewhereProject)? = null
+
     /** What the program adds to the start screen, between its buttons and the recent projects. */
     var startExtra: (Div.() -> Unit)? by state(null)
+
+    /**
+     * Whether the system is saving power right now, as [systemSavesPower] was told last. While
+     * it is, the window draws at most as many pictures a second as the settings say
+     * ([EditorSettings.savingFrames]): a text that scrolls costs less battery then, and a key
+     * or a click still shows at once.
+     */
+    var savingPower: Boolean by state(false)
+        private set
+
+    // Whether anyone ever said: the settings offer the choice only where it can change something.
+    private var knowsPower = false
+
+    /**
+     * The system started or stopped saving power. The program that follows the system's power
+     * profile says so, from any thread; where none does, the editor never draws fewer pictures
+     * and its settings do not offer to.
+     */
+    fun systemSavesPower(saving: Boolean) {
+        // Not the view's own `launch`, which is for its thread.
+        CoroutineScope(Kpui.uiDispatcher).launch {
+            savingPower = saving
+            knowsPower = true
+            ide?.offersSavingFrames = true
+        }
+    }
 
     /** Opens Search Everywhere in the project that is open, as a double Shift does. */
     fun searchEverywhere() {
@@ -135,6 +174,25 @@ class Workbench(
     private class Leaving(val files: List<String>, val go: () -> Unit)
 
     private var asking: Leaving? by state(null)
+
+    // The project on another machine that is open, and one that waits for the answer about unsaved files.
+    private var elsewhere: ElsewhereProject? = null
+    private var arriving: ElsewhereProject? = null
+
+    // The dialog that asks for a machine: what is typed, whether it is being reached, and why it could not be.
+    private var sshOpen by state(false)
+    private var sshText by state("")
+    private var sshBusy by state(false)
+    private var sshFailure: String? by state(null)
+
+    /** Whether Open over SSH asks for an address just now. */
+    val asksForSsh: Boolean get() = sshOpen
+
+    /** Why the address that was given last could not be opened, while the question shows it; `null` for nothing. */
+    val sshProblem: String? get() = sshFailure
+
+    // What the project that is open is remembered by: its folder, or its address on another machine.
+    private val currentKey: String? get() = elsewhere?.address ?: ide?.root
     private var recentChanged by state(0)
 
     // The recent projects that are not there any more, looked up while the start screen shows.
@@ -149,11 +207,33 @@ class Workbench(
         IdeKeys.install()
     }
 
+    companion object {
+        /**
+         * The files that [start] shows for [plan]: those the project had open when it was
+         * left, as [store] remembers them, and the plan's own. A program that begins to read
+         * them before its window is made ([ReadAhead]) has their text in the window's first
+         * picture.
+         */
+        fun filesAtStart(plan: StartPlan, store: EditorStore?): List<String> {
+            val root = plan.root ?: return emptyList()
+            val session = store?.read(EditorStore.sessionOf(root))?.let(IdeSession::decode)?.takeIf { it.root == root }
+            // The one in front and the plan's first: where not all are begun, those count.
+            return (listOfNotNull(session?.front) + plan.files + session?.files.orEmpty()).distinct()
+        }
+    }
+
     private fun later(work: suspend () -> Unit) {
         if (rendered) launch { work() } else waiting += work
     }
 
-    private fun display(path: String): String = PathText.abbreviate(path, home)
+    private fun display(path: String): String = if (path.startsWith(SshAddress.SCHEME)) path.removePrefix(SshAddress.SCHEME) else PathText.abbreviate(path, home)
+
+    // What a project is called in a list: its folder's name, or the machine's where it is the user's own folder there.
+    private fun nameOf(path: String): String {
+        val address = if (path.startsWith(SshAddress.SCHEME)) SshAddress.parse(path) else null
+        if (address != null) return address.path?.trimEnd('/')?.substringAfterLast('/')?.ifEmpty { null } ?: address.host
+        return PathText.name(path).ifEmpty { path }
+    }
 
     /**
      * Opens what the program was started with: the plan's folder as the project with its files
@@ -177,7 +257,7 @@ class Workbench(
                 null -> notice = "${display(folder)} is not there any more"
                 false -> openFile(folder)
                 true -> {
-                    if (folder == ide?.root) return@later
+                    if (folder == ide?.root && elsewhere == null) return@later
                     try {
                         // A folder that may not be read stays closed, rather than a project without a tree.
                         fs.list(folder)
@@ -205,11 +285,14 @@ class Workbench(
                 true -> openFolder(file)
                 false -> {
                     val current = ide
-                    if (current != null) {
-                        current.open(file)
-                        current.focusCode()
-                    } else {
-                        show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file))
+                    when {
+                        current == null -> show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file))
+                        // A project on another machine has no tab for a file of this one: it gets its own.
+                        elsewhere != null -> leaving { show(projectRoot(PathText.parent(file) ?: file, exists), listOf(file)) }
+                        else -> {
+                            current.open(file)
+                            current.focusCode()
+                        }
                     }
                 }
             }
@@ -231,7 +314,7 @@ class Workbench(
             val folder = all.firstOrNull { fs.isFolder(it) == true }
             if (folder != null) return@later openFolder(folder)
             val files = all.filter { fs.isFolder(it) == false }
-            val current = ide
+            val current = ide.takeIf { elsewhere == null }
             when {
                 files.isEmpty() -> all.firstOrNull()?.let { notice = "${display(it)} is not there any more" }
                 current != null -> {
@@ -239,13 +322,69 @@ class Workbench(
                     current.focusCode()
                 }
                 // One project for all of them: the first file's.
-                else -> show(projectRoot(PathText.parent(files[0]) ?: files[0], exists), files)
+                else -> leaving { show(projectRoot(PathText.parent(files[0]) ?: files[0], exists), files) }
             }
         }
     }
 
     /** Opens [path], a folder as the project or a file in a tab: what a recent project's row and a path handed over do. */
-    fun openPath(path: String) = openFolder(path)
+    fun openPath(path: String) {
+        if (!path.startsWith(SshAddress.SCHEME)) return openFolder(path)
+        askForSsh()
+        openSsh(path)
+    }
+
+    /** Asks for the address of a folder on another machine, as Open over SSH does. */
+    fun askForSsh() {
+        if (openElsewhere == null) return
+        sshText = ""
+        sshFailure = null
+        sshOpen = true
+    }
+
+    /** Closes that question; a connection that is being made is let go when it stands. */
+    fun closeSsh() {
+        sshOpen = false
+        sshBusy = false
+    }
+
+    /**
+     * Opens the folder at [address] (`user@machine:/folder`, or `ssh://…`) as the project of
+     * this window, after asking about unsaved files of the one that is open. Why it could not be
+     * reached shows in the question, which stays open for another try.
+     */
+    fun openSsh(address: String) {
+        val open = openElsewhere ?: return
+        val parsed = SshAddress.parse(address)
+        sshText = address
+        if (parsed == null) {
+            sshFailure = if (address.isBlank()) "Type where the folder is: user@machine:/folder" else "That is no address. It reads like this: user@machine:/folder"
+            return
+        }
+        if (sshBusy) return
+        sshFailure = null
+        sshBusy = true
+        later {
+            val project = try {
+                open(parsed)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (sshBusy) sshFailure = failure.message ?: "Could not reach ${parsed.host}"
+                sshBusy = false
+                return@later
+            }
+            // Closed meanwhile: nobody waits for it any more.
+            if (!sshBusy || !sshOpen) return@later project.close()
+            sshBusy = false
+            sshOpen = false
+            arriving = project
+            leaving {
+                arriving = null
+                show(project.root, listOfNotNull(project.file), project)
+            }
+        }
+    }
 
     /** Asks for a folder to open as the project, as Ctrl+Shift+O does. */
     fun pickFolder() {
@@ -292,6 +431,8 @@ class Workbench(
             keep()
             ide?.release()
             ide = null
+            elsewhere?.close()
+            elsewhere = null
             onProjectChange?.invoke(null)
             checkRecent()
         }
@@ -303,7 +444,7 @@ class Workbench(
      */
     fun keep() {
         val current = ide ?: return
-        store?.write(EditorStore.sessionOf(current.root), current.session().encode())
+        store?.write(EditorStore.sessionOf(currentKey ?: current.root), current.session().encode())
     }
 
     /** Takes [path] off the recent projects. */
@@ -355,6 +496,8 @@ class Workbench(
 
     /** Stays in the project, as Cancel does. */
     fun stay() {
+        arriving?.close()
+        arriving = null
         asking = null
     }
 
@@ -388,40 +531,62 @@ class Workbench(
         while (files.any { current.editorOf(it)?.isSaving == true } && waited++ < SAVE_WAIT_STEPS) delay(SAVE_WAIT_MILLIS)
     }
 
-    private fun show(root: String, files: List<String> = emptyList()) {
+    private fun show(root: String, files: List<String> = emptyList(), remote: ElsewhereProject? = null) {
         keep()
         val before = ide
         before?.release()
-        val view = IdeView(fs, root, servers)
+        elsewhere?.close()
+        elsewhere = remote
+        val fs = remote?.fs ?: fs
+        val key = remote?.address ?: root
+        val view = IdeView(fs, root, remote?.servers ?: servers)
         view.onOpenFolder = ::pickFolder
         if (opensFiles) view.onOpenFile = ::pickFile
+        if (openElsewhere != null) view.onOpenSsh = ::askForSsh
         view.onCloseProject = ::closeProject
         view.onOpenRecent = ::openPath
         if (opensDropped) view.onDropFiles = ::openDropped
         view.onCloseWindow = ::closing
         view.mainMenu = true
         view.doubleShift = doubleShift
-        view.shells = shells
-        view.links = links
-        view.pdfs = pdfs
         view.onOpenUrl = onOpenUrl
         view.userLanguages = { store?.read(OwnLanguages.STORE) }
-        if (opensFiles) view.userLanguagesFile = store?.pathOf(OwnLanguages.STORE)
+        if (remote == null) {
+            view.shells = shells
+            view.links = links
+            view.pdfs = pdfs
+            if (opensFiles) view.userLanguagesFile = store?.pathOf(OwnLanguages.STORE)
+        } else {
+            // What runs, runs where the files are; a debugger and a PDF reader of this machine would look for them here.
+            view.shells = remote.shells
+            view.machine = remote.machine
+        }
         // The settings are the editor's, not the project's.
+        view.offersSavingFrames = knowsPower
         view.changeSettings(settings)
         view.onSettingsChange = { changed ->
             settings = changed
             store?.write(EditorStore.SETTINGS, changed.encode())
         }
         ide = view
-        recent.touch(root)
+        recent.touch(key)
         store?.write(EditorStore.RECENT, recent.encode())
         recentChanged++
         offerRecent()
         // One of them may have been deleted or moved since the program started.
         checkRecent()
         onProjectChange?.invoke(root)
-        val session = store?.read(EditorStore.sessionOf(root))?.let(IdeSession::decode)?.takeIf { it.root == root }
+        val session = store?.read(EditorStore.sessionOf(key))?.let(IdeSession::decode)?.takeIf { it.root == root }
+        // The program read them all before its window was made ([filesAtStart]): they are
+        // there, and shown now, so that the window's first picture has the text.
+        val wanted = session?.files.orEmpty() + files
+        val ahead = fs.ahead
+        if (ahead != null && wanted.isNotEmpty() && wanted.all(ahead::isRead)) {
+            if (session != null) view.restore(session)
+            for (file in files) view.open(file)
+            view.focusCode()
+            return
+        }
         later {
             if (session != null) {
                 // Files that were deleted meanwhile would come back as tabs that say so.
@@ -439,7 +604,8 @@ class Workbench(
     private fun checkRecent() {
         later {
             val missing = HashSet<String>()
-            for (path in recent.paths.toList()) if (fs.isFolder(path) != true) missing += path
+            // Whether a folder on another machine is still there, only connecting to it would tell.
+            for (path in recent.paths.toList()) if (!path.startsWith(SshAddress.SCHEME) && fs.isFolder(path) != true) missing += path
             gone = missing
             offerRecent()
         }
@@ -449,11 +615,12 @@ class Workbench(
     private fun offerRecent() {
         val current = ide ?: return
         val missing = gone
-        val offered = recent.paths.filter { it != current.root && it !in missing }
+        val key = currentKey
+        val offered = recent.paths.filter { it != key && it !in missing && (openElsewhere != null || !it.startsWith(SshAddress.SCHEME)) }
         val before = current.recentProjects
         // Unchanged, the IDE is not rendered again for it.
         if (before.map { it.path } == offered) return
-        current.recentProjects = offered.map { RecentProject(it, PathText.name(it).ifEmpty { it }, display(it)) }
+        current.recentProjects = offered.map { RecentProject(it, nameOf(it), display(it)) }
     }
 
     private fun picking(work: suspend (PathPicker) -> PathPicker.Choice?) {
@@ -498,6 +665,8 @@ class Workbench(
             for (one in work) launch { one() }
         }
         val current = ide
+        // Here and not where the setting changes: the window is known only while it draws.
+        Kpui.currentWindow()?.maxFrameRate = if (savingPower) settings.savingFrames.rate.toFloat() else 0f
         // The start screen and the dialogs follow the look chosen in the settings, as the IDE does.
         val box = when (settings.appearance) {
             Appearance.System -> Div()
@@ -510,6 +679,7 @@ class Workbench(
             col(); sizeFull()
             if (current != null) child(current) else startScreen(this)
             pickerDialog(this)
+            sshDialog(this)
             unsavedDialog(this)
             noticeDialog(this)
         }
@@ -523,7 +693,8 @@ class Workbench(
         val size = windowSize()
         val width = minOf(560f, size.width - 32f).coerceAtLeast(0f)
         val top = (size.height * 0.12f).coerceIn(16f, 96f)
-        val paths = recent.paths.toList()
+        // A project on another machine only where this program can reach one.
+        val paths = recent.paths.filter { openElsewhere != null || !it.startsWith(SshAddress.SCHEME) }
         box.add(surface {
             val palette = theme.palette
             id("startScreen")
@@ -531,6 +702,7 @@ class Workbench(
             // The keys of Open Folder and Open File are the IDE's, bound in its context.
             keyContext(IdeKeys.CONTEXT)
             onAction<OpenFolder> { pickFolder() }
+            if (openElsewhere != null) onAction<OpenOverSsh> { askForSsh() }
             if (opensFiles) {
                 onAction<OpenFile> { pickFile() }
             }
@@ -553,6 +725,7 @@ class Workbench(
                     row(); gap(8.px); wrap(); shrink0()
                     button("Open Folder…", ButtonVariant.Primary) { id("openFolder"); autoFocus(); onClick { pickFolder() } }
                     if (opensFiles) button("Open File…") { id("openFile"); onClick { pickFile() } }
+                    if (openElsewhere != null) button("Open over SSH…") { id("openSsh"); onClick { askForSsh() } }
                 }
                 if (opensFiles) {
                     text("${keysOf(OpenFolder)} opens a folder, ${keysOf(OpenFile)} a file, and so does dragging one here.") {
@@ -580,7 +753,7 @@ class Workbench(
 
     private fun recentRow(box: Div, path: String, missing: Boolean) {
         val palette = theme.palette
-        val name = PathText.name(path).ifEmpty { path }
+        val name = nameOf(path)
         box.div {
             id("recent:$path")
             row(); itemsCenter(); gap(10.px); h(48.px); pl(10.px); pr(4.px); rounded(8.px); shrink0()
@@ -616,7 +789,8 @@ class Workbench(
         val root = ide?.root
         if (root != null) out += Place(PathText.name(root).ifEmpty { root }, root)
         out += Place("Computer", "/")
-        for (path in recent.paths) if (path != root && path !in gone) out += Place(PathText.name(path).ifEmpty { path }, path, recent = true)
+        // The prompt walks this machine's folders.
+        for (path in recent.paths) if (path != root && path !in gone && !path.startsWith(SshAddress.SCHEME)) out += Place(PathText.name(path).ifEmpty { path }, path, recent = true)
         return out
     }
 
@@ -806,6 +980,48 @@ class Workbench(
         }
     }
 
+    /** Asks where the folder on another machine is, and says why it could not be reached. */
+    private fun sshDialog(box: Div) {
+        val size = windowSize()
+        val width = minOf(520f, size.width - 16f).coerceAtLeast(0f)
+        val busy = sshBusy
+        val failure = sshFailure
+        val before = recent.paths.filter { it.startsWith(SshAddress.SCHEME) }.take(SSH_BEFORE)
+        box.dialog(sshOpen, onClose = { closeSsh() }, title = "Open over SSH", style = { w(width.px); maxW(width.px); minW(0.px) }) {
+            val palette = theme.palette
+            id("sshDialog")
+            text("A folder on another machine, as ssh reaches it. Its files stay there; Git, the language servers and the terminal run there too.") {
+                textColor(palette.textMuted); textSize(12.px)
+            }
+            textField(sshText, "user@machine:/folder", style = {
+                id("sshAddress"); autoFocus(); label("Address")
+                onSubmit { openSsh(sshText) }
+            }) { typed ->
+                sshText = typed
+                sshFailure = null
+            }
+            if (before.isNotEmpty()) {
+                div {
+                    id("sshBefore")
+                    row(); gap(6.px); wrap()
+                    for (address in before) chip(display(address)) { id("ssh:$address"); keepFocus(); onClick { openSsh(address) } }
+                }
+            }
+            when {
+                failure != null -> for (line in failure.lines()) text(line) { textColor(palette.danger) }
+                busy -> text("Connecting to ${SshAddress.parse(sshText)?.host ?: "it"}…") { textColor(palette.textMuted) }
+                else -> text("ssh signs in as it does in a terminal, with your keys and ~/.ssh/config. The editor types no password.") {
+                    textColor(palette.textMuted); textSize(12.px)
+                }
+            }
+            div {
+                row(); gap(8.px); justifyEnd()
+                button("Cancel") { id("sshCancel"); onClick { closeSsh() } }
+                button("Open", ButtonVariant.Primary) { id("sshOpen"); onClick { openSsh(sshText) } }
+            }
+        }
+    }
+
     /** Asks what to do with unsaved files before the project is left. */
     private fun unsavedDialog(box: Div) {
         val leaving = asking
@@ -841,6 +1057,8 @@ class Workbench(
 
     override fun release() {
         ide?.release()
+        elsewhere?.close()
+        arriving?.close()
         super.release()
     }
 }
@@ -849,9 +1067,23 @@ class Workbench(
 private const val FOLDER_ICON = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
 private const val FILE_ICON = "M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v4h4"
 
+// How many addresses opened before the question about a machine offers.
+private const val SSH_BEFORE = 4
+
 private const val PICKER_ROW = 30f
 private const val PICKER_PAGE = 10
 
 // How long leaving a project waits for its files to be written: a minute, in steps.
 private const val SAVE_WAIT_MILLIS = 10L
 private const val SAVE_WAIT_STEPS = 6000
+
+/**
+ * A project on another machine, as a program hands it to the [Workbench]: its files ([fs]), its
+ * folder there ([root]) and a [file] to open in it, the language [servers] and [shells] of that
+ * machine (`null` leaves the terminal out), the [machine]'s name to show, and the [address] it is
+ * remembered and opened again by. [close] ends the connection when the project is left.
+ */
+class ElsewhereProject(
+    val fs: ProjectFs, val root: String, val address: String, val machine: String,
+    val servers: List<LanguageServerSpec> = emptyList(), val shells: Shells? = null, val file: String? = null, val close: () -> Unit = {},
+)

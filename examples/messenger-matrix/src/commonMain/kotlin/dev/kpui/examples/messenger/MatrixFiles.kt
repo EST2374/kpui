@@ -23,7 +23,7 @@ import dev.kpui.examples.apps.chat.ChatFile
 import dev.kpui.examples.apps.chat.ChatProblem
 import dev.kpui.examples.apps.chat.ReadyFile
 import dev.kpui.examples.apps.chat.Voice
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.formatSize
 import io.ktor.http.ContentDisposition
 import io.ktor.http.ContentType
 import io.ktor.utils.io.ByteReadChannel
@@ -60,7 +60,7 @@ internal class MatrixFiles(private val client: MatrixClient) {
         ReadyFile(ChatFile(name, kind, sent.type, sent.bytes.size.toLong(), sent.width, sent.height), sent.bytes, small(picture))
     }
 
-    private fun small(picture: Image): ReadyFile.Small {
+    private suspend fun small(picture: Image): ReadyFile.Small {
         val small = writePicture(picture, SMALL_SIDE, exact = false)
         return ReadyFile.Small(small.type, small.bytes, readPicture(small.bytes, SMALL_SIDE, SMALL_SIDE) ?: picture)
     }
@@ -145,9 +145,9 @@ internal class MatrixFiles(private val client: MatrixClient) {
         val bytes = bytes(content)
         val about = about(content).copy(size = bytes.size.toLong())
         val small = when {
-            about.kind == ChatFile.Kind.Picture -> readPicture(bytes, SMALL_SIDE, SMALL_SIDE)?.let(::small)
+            about.kind == ChatFile.Kind.Picture -> readPicture(bytes, SMALL_SIDE, SMALL_SIDE)?.let { small(it) }
             // Written anew: whoever made it may have left more in it than the picture.
-            about.still -> smallBytes(content)?.let { readPicture(it, SMALL_SIDE, SMALL_SIDE) }?.let(::small)
+            about.still -> smallBytes(content)?.let { readPicture(it, SMALL_SIDE, SMALL_SIDE) }?.let { small(it) }
             else -> null
         }
         ReadyFile(if (small == null) about.copy(still = false) else about, bytes, small)

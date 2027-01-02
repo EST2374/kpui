@@ -45,6 +45,8 @@ rootProject.name = "kpui"
 
 include(":kpui-core")
 include(":kpui-components")
+// Skins: an app's look and arrangement as data, and the engine that draws it (docs/SKINS.md).
+include(":kpui-skin")
 include(":kpui-gpu")
 include(":kpui-native")
 include(":kpui-web")
@@ -68,6 +70,7 @@ include(":examples:native")
 include(":examples:shell")
 include(":examples:web")
 include(":examples:isle-web")
+include(":examples:messenger-web")
 include(":examples:android")
 // The Android code of the apps, for the development APK above and for the released apps
 // (UPDATES-ROADMAP.md, R1): one APK with an id of its own per app, a product flavor each.

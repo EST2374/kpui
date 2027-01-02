@@ -3,6 +3,7 @@ package dev.kpui.editor.native
 import dev.kpui.editor.model.FolderHistoryStore
 import dev.kpui.editor.model.HistoryStore
 import dev.kpui.editor.model.PosixBrowser
+import dev.kpui.editor.model.PosixPowerProfile
 import dev.kpui.editor.model.PosixProjectFs
 import dev.kpui.editor.model.PosixShells
 import dev.kpui.editor.model.ProjectFs
@@ -82,6 +83,10 @@ internal actual val System: EditorSystem = object : EditorSystem {
         }
         fclose(file)
         return memory.joinToString(", ")
+    }
+
+    override fun watchPower(onChange: (saving: Boolean) -> Unit) {
+        PosixPowerProfile(onChange = onChange)
     }
 
     override fun openUrl(url: String) = PosixBrowser.open(url)

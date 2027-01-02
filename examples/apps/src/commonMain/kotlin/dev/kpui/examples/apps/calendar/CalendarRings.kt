@@ -1,12 +1,12 @@
 package dev.kpui.examples.apps.calendar
 
+import dev.kpui.examples.apps.clockText
 import dev.kpui.Notification
 import dev.kpui.NotificationAction
 import dev.kpui.NotificationChannel
 import dev.kpui.NotificationImportance
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.clock.LinkedAlarm
-import dev.kpui.examples.apps.clock.two
 
 /**
  * The link with the clock (APPS-ROADMAP.md, W12): which events ring like an alarm, and how many
@@ -70,11 +70,7 @@ class CalendarRings(private val settings: SettingsStore) {
 /** How the calendar writes times and lengths, for its screens and its notifications. */
 object CalendarWords {
     /** [minuteOfDay] as the phone writes times: "9:05" or "9:05 AM". */
-    fun time(minuteOfDay: Int, is24Hour: Boolean): String {
-        val hour = minuteOfDay / 60
-        val minute = minuteOfDay % 60
-        return if (is24Hour) "$hour:${two(minute)}" else "${(hour + 11) % 12 + 1}:${two(minute)} ${if (hour < 12) "AM" else "PM"}"
-    }
+    fun time(minuteOfDay: Int, is24Hour: Boolean): String = clockText(minuteOfDay, !is24Hour)
 
     /** "9:00 – 10:30", or the one time of a reminder; "All day" where it has none. */
     fun hours(event: CalendarEvent, is24Hour: Boolean): String = when {

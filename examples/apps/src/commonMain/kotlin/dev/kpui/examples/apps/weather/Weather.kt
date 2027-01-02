@@ -1,5 +1,7 @@
 package dev.kpui.examples.apps.weather
 
+import dev.kpui.examples.apps.clockText
+import dev.kpui.DateNames
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -20,7 +22,13 @@ data class Place(
     val here: Boolean = false,
 ) {
     /** The same place, whatever its name: its position to about a kilometre. */
-    val id: String get() = if (here) HERE else "${round2(latitude)},${round2(longitude)}"
+    val id: String get() = if (here) HERE else rounded().let { "${it.latitude},${it.longitude}" }
+
+    /**
+     * The same place with its position to two decimals, about a kilometre: enough for its
+     * weather, and all of it that leaves the device, however exactly the place is known.
+     */
+    fun rounded(): Place = copy(latitude = round2(latitude), longitude = round2(longitude))
 
     /** One line for the settings. */
     internal fun line(): String = listOf(name, region, latitude, longitude).joinToString("\t")
@@ -128,7 +136,7 @@ data class Forecast(
             0L -> "today"
             1L -> "tomorrow"
             // 1 January 1970 was a Thursday.
-            else -> WEEKDAYS_IN_FULL[(day(millis) + 3).mod(7L).toInt()]
+            else -> DateNames.English.weekdays[(day(millis) + 3).mod(7L).toInt()]
         }
     }
 
@@ -144,11 +152,8 @@ data class Forecast(
     /** The minute of the day (0 to 1439) that [millis] is on this place's clock. */
     fun minuteOf(millis: Long): Int = ((millis / 1000 + offset) / 60).mod(24L * 60).toInt()
 
-    /** [millis] as this place's clock shows it: "07:42". */
-    fun clock(millis: Long): String {
-        val minutes = ((millis / 1000 + offset) / 60).mod(24L * 60).toInt()
-        return "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}"
-    }
+    /** [millis] as this place's clock shows it: "7:42", or "7:42 AM". */
+    fun clock(millis: Long): String = clockText(minuteOf(millis))
 
     /** Whether [millis] is on a Saturday or a Sunday in this place. */
     fun weekendAt(millis: Long): Boolean =
@@ -159,15 +164,13 @@ data class Forecast(
     fun weekday(day: Day): String {
         val number = (day.time / 1000 + offset + 43_200).floorDiv(86_400L)
         // 1 January 1970 was a Thursday.
-        return WEEKDAYS[(number + 3).mod(7L).toInt()]
+        return DateNames.English.weekdays[(number + 3).mod(7L).toInt()].take(3)
     }
 
     companion object {
         const val QUARTER = 900_000L
         const val HOUR = 3_600_000L
         const val DAY = 86_400_000L
-        private val WEEKDAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-        private val WEEKDAYS_IN_FULL = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     }
 }
 
@@ -211,9 +214,12 @@ class OpenMeteo(
     }
 
     companion object {
-        /** The forecast's URL for [place]: ten days, times as Unix seconds, in the place's time zone. */
+        /**
+         * The forecast's URL for [place], [rounded][Place.rounded]: ten days, times as Unix
+         * seconds, in the place's time zone.
+         */
         fun forecastUrl(place: Place): String =
-            "https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}" +
+            "https://api.open-meteo.com/v1/forecast?" + place.rounded().let { "latitude=${it.latitude}&longitude=${it.longitude}" } +
                 "&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,weather_code,wind_speed_10m" +
                 "&hourly=temperature_2m,weather_code,precipitation_probability,is_day" +
                 // Four hours of quarters: a forecast half an hour old still knows the next two.

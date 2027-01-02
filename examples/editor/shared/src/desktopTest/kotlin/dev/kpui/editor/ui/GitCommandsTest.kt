@@ -25,10 +25,12 @@ import dev.kpui.editor.model.RewriteStep
 import dev.kpui.editor.model.Shell
 import dev.kpui.editor.model.Shells
 import dev.kpui.editor.model.TestDisk
+import dev.kpui.editor.model.sh
 import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.nio.file.Files
 import kotlin.io.path.exists
+import kotlin.io.path.invariantSeparatorsPathString
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
 import kotlin.test.AfterTest
@@ -661,8 +663,10 @@ class GitCommandsTest {
         until(window, "the comparison") { window.shows("+4") }
         window.click("rollbackFile")
         pass(window, 400)
-        window.click("rollbackCancel")
+        // The focus starts on "Cancel": Enter alone loses nothing.
+        window.window.keyDown(Keys.Enter)
         pass(window, 400)
+        assertTrue(window.find { it.key == "rollbackYes" }.isEmpty())
         assertTrue(git.rolledBack.isEmpty())
         window.click("rollbackFile")
         pass(window, 400)
@@ -901,6 +905,13 @@ class GitCommandsTest {
         until(window, "the refusal") { picker.refused == "A merge waits to be committed already" }
         picker.close()
         pass(window, 300)
+        window.click("abortMerge")
+        pass(window, 300)
+        // Enter alone gives nothing up.
+        window.window.keyDown(Keys.Enter)
+        pass(window, 300)
+        assertTrue(window.find { it.key == "abortYes" }.isEmpty())
+        assertEquals(listOf("merge fix/cart-total"), git.asked)
         window.click("abortMerge")
         pass(window, 300)
         window.click("abortYes")
@@ -1752,8 +1763,9 @@ class GitCommandsTest {
         assertTrue(window.find { it.text?.startsWith("2 minutes ago") == true }.isNotEmpty())
         window.click("dropStash")
         until(window, "the question") { window.shows("The changes that were put away in it are lost.") }
-        window.click("dropCancel")
+        window.window.keyDown(Keys.Enter)
         pass(window, 400)
+        assertFalse(window.shows("The changes that were put away in it are lost."), "Enter is \"Cancel\"")
         assertEquals(1, git.away.size)
         window.click("dropStash")
         pass(window, 400)
@@ -1814,32 +1826,27 @@ class GitCommandsTest {
     @Test
     fun commitsToARealRepository() {
         val folder = Files.createTempDirectory("kpui-editor-commit").toRealPath()
-        fun run(command: String): String {
-            val process = ProcessBuilder("sh", "-c", "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command")
-                .directory(folder.toFile()).redirectErrorStream(true).start()
-            val said = process.inputStream.bufferedReader().readText()
-            assertEquals(0, process.waitFor(), "$command: $said")
-            return said.trim()
-        }
+        fun run(command: String): String = sh(folder.toFile(), "export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null; $command").trim()
         try {
             val file = folder.resolve("App.kt")
             file.writeText("one\ntwo\n")
-            run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git add . && git commit -q -m first")
-            val (ide, window) = open(fs = NioProjectFs, at = folder.toString())
+            run("git init -q -b main && git config user.name T && git config user.email t@example.org && git config commit.gpgsign false && git config core.autocrlf false && git add . && git commit -q -m first")
+            val path = file.invariantSeparatorsPathString
+            val (ide, window) = open(fs = NioProjectFs, at = folder.invariantSeparatorsPathString)
             val tool = ide.commits!!
             assertTrue(window.shows("Nothing changed since the last commit"))
             // What is typed and not saved yet is part of it.
-            ide.open(file.toString())
+            ide.open(path)
             until(window, "the file") { !ide.activeEditor!!.loading }
             val code = ide.activeEditor!!.code
             code.document.setCaret(0)
             code.document.type("zero\n")
             code.refresh()
             ide.openCommit()
-            until(window, "the change") { tool.ticked == listOf(file.toString()) }
+            until(window, "the change") { tool.ticked == listOf(path) }
             folder.resolve("New.kt").writeText("class New\n")
             until(window, "the new file") { tool.status!!.changes.size == 2 }
-            tool.tick(listOf(folder.resolve("New.kt").toString()), true)
+            tool.tick(listOf(folder.resolve("New.kt").invariantSeparatorsPathString), true)
             tool.message = "Second\n\nWith a body"
             tool.commit()
             until(window, "the commit") { tool.done != null }
@@ -1850,7 +1857,7 @@ class GitCommandsTest {
             // Rolled back in the open editor as well, where Ctrl+Z has it again.
             file.writeText("other\n")
             until(window, "the text from disk") { code.document.rope.toString() == "other\n" && tool.status!!.changes.isNotEmpty() }
-            tool.show(file.toString())
+            tool.show(path)
             window.renderFrame()
             window.click("rollbackFile")
             pass(window, 400)

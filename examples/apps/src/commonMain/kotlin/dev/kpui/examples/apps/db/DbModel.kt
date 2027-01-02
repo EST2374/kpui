@@ -560,7 +560,7 @@ class SampleDatabase(override val name: String = "apps.db") : Database {
                 return QueryResult(table.first, table.second.take(take), truncated = table.second.size > take && take == limit)
             }
         }
-        throw DatabaseError("near \"${words.firstOrNull().orEmpty()}\": the sample database knows only SELECT * FROM a table")
+        throw DatabaseError("near “${words.firstOrNull().orEmpty()}”: the sample database knows only SELECT * FROM a table")
     }
 
     private companion object {

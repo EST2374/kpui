@@ -1,6 +1,7 @@
 package dev.kpui.editor.model
 
 import kotlin.concurrent.AtomicReference
+import kotlin.random.Random
 import dev.kpui.editor.model.lsp.PosixLspTransport
 import dev.kpui.editor.pdf.Printed
 import kotlinx.cinterop.ByteVar
@@ -22,6 +23,7 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.toKString
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -33,6 +35,7 @@ import platform.linux.IN_CREATE
 import platform.linux.IN_DELETE
 import platform.linux.IN_MOVED_FROM
 import platform.linux.IN_MOVED_TO
+import platform.linux.IN_Q_OVERFLOW
 import platform.linux.inotify_add_watch
 import platform.linux.inotify_init1
 import platform.linux.inotify_rm_watch
@@ -45,8 +48,11 @@ import platform.linux.posix_spawn_file_actions_t
 import platform.posix.DT_DIR
 import platform.posix.DT_LNK
 import platform.posix.DT_REG
+import platform.posix.EACCES
 import platform.posix.EEXIST
 import platform.posix.EINTR
+import platform.posix.EINVAL
+import platform.posix.EPERM
 import platform.posix.FD_CLOEXEC
 import platform.posix.FILE
 import platform.posix.F_SETFD
@@ -58,15 +64,21 @@ import platform.posix.O_TRUNC
 import platform.posix.O_WRONLY
 import platform.posix.S_IFDIR
 import platform.posix.S_IFMT
+import platform.posix.S_IFREG
+import platform.posix.W_OK
 import platform.posix.__environ
+import platform.posix.access
 import platform.posix.close
 import platform.posix.closedir
 import platform.posix.errno
+import platform.posix.fchmod
 import platform.posix.fclose
 import platform.posix.fcntl
 import platform.posix.fflush
 import platform.posix.fileno
+import platform.posix.free
 import platform.posix.fstat
+import platform.posix.fsync
 import platform.posix.fwrite
 import platform.posix.lstat
 import platform.posix.mkdir
@@ -74,6 +86,7 @@ import platform.posix.opendir
 import platform.posix.pipe
 import platform.posix.pread
 import platform.posix.readdir
+import platform.posix.realpath
 import platform.posix.rewind
 import platform.posix.rmdir
 import platform.posix.stat
@@ -142,10 +155,18 @@ object PosixProjectFs : ProjectFs {
         bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size -> if (looksBinary(bytes, size)) null else bytes.decodeToString(0, size) }
     }
 
+    override suspend fun readIfHas(path: String, wanted: ByteScan): String? = withContext(Dispatchers.IO) {
+        bytesOf(path, Int.MAX_VALUE, textOnly = true) { bytes, size ->
+            if (looksBinary(bytes, size) || !wanted.mayBeIn(bytes, size)) null else bytes.decodeToString(0, size)
+        }
+    }
+
     private fun looksBinary(bytes: ByteArray, size: Int): Boolean {
         for (i in 0 until minOf(size, BINARY_START)) if (bytes[i] == 0.toByte()) return true
         return false
     }
+
+    override val readsOn: CoroutineContext get() = Dispatchers.IO
 
     override suspend fun readBytes(path: String, atMost: Int): ByteArray = withContext(Dispatchers.IO) { bytesOf(path, atMost) { bytes, size -> bytes.copyOf(size) } }
 
@@ -165,7 +186,9 @@ object PosixProjectFs : ProjectFs {
             var size = 0
             while (true) {
                 if (size == bytes.size) bytes = bytes.copyOf(bytes.size * 2)
-                val count = bytes.usePinned { platform.posix.read(fd, it.addressOf(size), (bytes.size - size).convert()) }
+                // Of a large file only the start at first: a picture or an archive ends there.
+                val most = if (textOnly && size == 0 && bytes.size > READ_WHOLE) BINARY_START else bytes.size - size
+                val count = bytes.usePinned { platform.posix.read(fd, it.addressOf(size), most.convert()) }
                 if (count < 0L) {
                     if (errno == EINTR) continue
                     fail("Cannot read", path)
@@ -185,22 +208,69 @@ object PosixProjectFs : ProjectFs {
     override suspend fun write(path: String, text: String) {
         withContext(Dispatchers.IO) {
             val bytes = text.encodeToByteArray()
+            if (replace(path, bytes)) return@withContext
             val fd = platform.posix.open(path, O_WRONLY or O_CREAT or O_TRUNC or O_CLOEXEC, 438u /* 0666, less the umask */)
             if (fd < 0) fail("Cannot write", path)
             try {
-                var written = 0
-                while (written < bytes.size) {
-                    val count = bytes.usePinned { platform.posix.write(fd, it.addressOf(written), (bytes.size - written).convert()) }
-                    if (count < 0L) {
-                        if (errno == EINTR) continue
-                        fail("Cannot write", path)
-                    }
-                    written += count.toInt()
-                }
+                writeAll(fd, bytes, path)
             } finally {
                 close(fd)
             }
         }
+    }
+
+    private fun writeAll(fd: Int, bytes: ByteArray, path: String) {
+        var written = 0
+        while (written < bytes.size) {
+            val count = bytes.usePinned { platform.posix.write(fd, it.addressOf(written), (bytes.size - written).convert()) }
+            if (count < 0L) {
+                if (errno == EINTR) continue
+                fail("Cannot write", path)
+            }
+            written += count.toInt()
+        }
+    }
+
+    // Puts a new file with [bytes] in the place of the one at path, which has its old text until
+    // then and keeps it where that fails. False, with nothing changed, where the new file would not
+    // be the old one with another text, as in NioProjectFs: those are written in place.
+    private fun replace(path: String, bytes: ByteArray): Boolean = memScoped {
+        val old = alloc<stat>()
+        if (lstat(path, old.ptr) != 0) return false
+        if ((old.st_mode.toInt() and S_IFMT) != S_IFREG || old.st_nlink.toLong() != 1L) return false
+        // A file that may not be written is refused, though its folder would let another take its place.
+        if (access(path, W_OK) != 0) return false
+        val folder = path.substring(0, path.lastIndexOf('/') + 1)
+        var beside: String
+        var fd: Int
+        do {
+            beside = folder + WrittenBeside.START + Random.nextLong().toULong().toString(36) + WrittenBeside.END
+            // Nobody else may read it until it has the old one's rights.
+            fd = platform.posix.open(beside, O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC, 384u /* 0600 */)
+        } while (fd < 0 && errno == EEXIST)
+        if (fd < 0) {
+            if (errno == EACCES || errno == EPERM) return false
+            fail("Cannot write", path)
+        }
+        var isMoved = false
+        try {
+            try {
+                val new = alloc<stat>()
+                if (fstat(fd, new.ptr) != 0 || new.st_uid != old.st_uid || new.st_gid != old.st_gid) return false
+                writeAll(fd, bytes, path)
+                if (fchmod(fd, old.st_mode and FILE_RIGHTS) != 0) fail("Cannot write", path)
+                // On the disk before the name is: after a crash the name would stand for an empty
+                // file. Some disks cannot be asked for that.
+                if (fsync(fd) != 0 && errno != EINVAL) fail("Cannot write", path)
+            } finally {
+                close(fd)
+            }
+            // A file that something is mounted on keeps its place.
+            isMoved = platform.posix.rename(beside, path) == 0
+        } finally {
+            if (!isMoved) unlink(beside)
+        }
+        isMoved
     }
 
     override val managesFiles: Boolean get() = true
@@ -306,6 +376,23 @@ object PosixProjectFs : ProjectFs {
         }
     }
 
+    override fun leadsOut(folder: String, path: String): Boolean {
+        val top = real(folder) ?: return true
+        val end = real(path) ?: return true
+        return end != top && !PathText.isInside(end, top)
+    }
+
+    // Where [path] is once every link in it is followed. Of what is not there yet that is known for the
+    // folders before it; a link to nothing is there, and has no answer, since writing to it makes a file at its end.
+    private fun real(path: String): String? = memScoped {
+        if (lstat(path, alloc<stat>().ptr) == 0) {
+            val found = realpath(path, null) ?: return null
+            return found.toKString().also { free(found) }
+        }
+        val parent = PathText.parent(path) ?: return null
+        return real(parent)?.let { PathText.child(it, PathText.name(path)) }
+    }
+
     // Watched folders by inotify's watch descriptor; replaced as a whole, so the reading thread
     // and the UI thread never see one half changed.
     private class Watch(val folder: String, val listeners: List<(String) -> Unit>)
@@ -324,11 +411,12 @@ object PosixProjectFs : ProjectFs {
         // The same folder gives the same descriptor; its watchers share it, as NioProjectFs's share a key.
         val wd = inotify_add_watch(fd, folder, (IN_CREATE or IN_DELETE or IN_CLOSE_WRITE or IN_MOVED_TO or IN_MOVED_FROM).convert())
         if (wd < 0) return null
-        update { it + (wd to Watch(folder, (it[wd]?.listeners ?: emptyList()) + changed)) }
+        val told: (String) -> Unit = { path -> if (!WrittenBeside.has(path)) changed(path) }
+        update { it + (wd to Watch(folder, (it[wd]?.listeners ?: emptyList()) + told)) }
         return AutoCloseable {
             var last = false
             update { all ->
-                val left = all[wd]?.listeners.orEmpty() - changed
+                val left = all[wd]?.listeners.orEmpty() - told
                 last = left.isEmpty()
                 if (last) all - wd else all + (wd to Watch(folder, left))
             }
@@ -430,28 +518,58 @@ object PosixProjectFs : ProjectFs {
         }
     }
 
-    // Reads inotify's events for good: each is a watch descriptor, a mask, a cookie and the
-    // length of the name after them, all four of 32 bits in the machine's order.
+    // Reads inotify's events for good.
     private fun deliver(fd: Int) {
         val buffer = ByteArray(64 * 1024)
         while (true) {
             val count = buffer.usePinned { platform.posix.read(fd, it.addressOf(0), buffer.size.convert()) }
             if (count < 0L && errno == EINTR) continue
             if (count <= 0L) return
-            var at = 0
-            while (at + 16 <= count) {
-                val wd = buffer.int(at)
-                val length = buffer.int(at + 12)
-                var end = at + 16
-                while (end < at + 16 + length && buffer[end] != 0.toByte()) end++
-                val name = buffer.decodeToString(at + 16, end)
-                at += 16 + length
-                val watch = watches.value[wd] ?: continue
-                if (name.isEmpty()) continue
-                val path = if (watch.folder.endsWith('/')) watch.folder + name else "${watch.folder}/$name"
-                for (listener in watch.listeners) listener(path)
-            }
+            deliver(buffer, count.toInt())
         }
+    }
+
+    /**
+     * Tells the watchers of the events in the first [count] bytes of [events], as inotify writes
+     * them: each is a watch descriptor, a mask, a cookie and the length of the name after them, all
+     * four of 32 bits in the machine's order.
+     */
+    internal fun deliver(events: ByteArray, count: Int) {
+        var at = 0
+        while (at + 16 <= count) {
+            val wd = events.int(at)
+            val mask = events.int(at + 4)
+            val length = events.int(at + 12)
+            var end = at + 16
+            while (end < at + 16 + length && events[end] != 0.toByte()) end++
+            val name = events.decodeToString(at + 16, end)
+            at += 16 + length
+            if (mask and IN_Q_OVERFLOW != 0) {
+                // More at once than are kept, as when another branch is checked out. The event is of
+                // no folder: any file in any of them may be among those that were lost.
+                for (watch in watches.value.values) for (path in pathsIn(watch.folder)) for (listener in watch.listeners) listener(path)
+                continue
+            }
+            val watch = watches.value[wd] ?: continue
+            if (name.isEmpty()) continue
+            val path = if (watch.folder.endsWith('/')) watch.folder + name else "${watch.folder}/$name"
+            for (listener in watch.listeners) listener(path)
+        }
+    }
+
+    // What is in folder; nothing where it is gone.
+    private fun pathsIn(folder: String): List<String> {
+        val dir = opendir(folder) ?: return emptyList()
+        val paths = ArrayList<String>()
+        try {
+            while (true) {
+                val name = (readdir(dir)?.pointed ?: break).d_name.toKString()
+                if (name != "." && name != "..") paths += if (folder.endsWith('/')) folder + name else "$folder/$name"
+            }
+        } finally {
+            closedir(dir)
+        }
+        return paths
     }
 
     // inotify writes in the machine's byte order, which is little-endian on x86-64 and ARM64 Linux.
@@ -469,6 +587,11 @@ object PosixProjectFs : ProjectFs {
 
     // How much room a file gets at once for the size it says it has.
     private const val LARGEST_AT_ONCE = 64L * 1024 * 1024
+
+    // The rights in a file's mode, 07777.
+    private const val FILE_RIGHTS = 4095u
+    // A file of no more bytes is read at once where only a text is wanted, before it is known to be one.
+    private const val READ_WHOLE = 64 * 1024
 
     // 0777, less the umask.
     private const val FOLDER_MODE = 511u

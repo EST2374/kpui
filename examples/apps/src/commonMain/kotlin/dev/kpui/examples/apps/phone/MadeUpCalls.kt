@@ -116,8 +116,8 @@ class MadeUpCalls(
  * as a phone puts its call screen over whatever is open. The screen fades in, and out while it
  * says that the call has ended.
  */
-class PhoneWithCalls(private val phone: View, private val calls: MadeUpCalls) : View() {
-    private val screen = CallView(calls.call)
+class PhoneWithCalls(private val phone: PhoneView, private val calls: MadeUpCalls) : View() {
+    private val screen = CallView(calls.call, skins = phone.skins)
 
     override fun render(): Element = div {
         relative(); col(); sizeFull()

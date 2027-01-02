@@ -7,11 +7,13 @@ import dev.kpui.editor.model.ConflictSide
 import dev.kpui.editor.model.Document
 import dev.kpui.editor.model.Edit
 import dev.kpui.editor.model.EditorConfig
+import dev.kpui.editor.model.FileAhead
 import dev.kpui.editor.model.FileMark
 import dev.kpui.editor.model.FileStyle
 import dev.kpui.editor.model.Highlighter
 import dev.kpui.editor.model.Indentation
 import dev.kpui.editor.model.PageSide
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.TableText
 import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
@@ -104,6 +106,9 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             code.rope
             return code.document.isModified
         }
+
+    /** Why the last save wrote nothing, or `null`: another [error] is about reading the file. */
+    internal val notSaved: String? get() = error?.takeIf { it.startsWith("Not saved") }
 
     /** What the bar shows on its right: the caret's line and column, the number of lines, or what is going on. */
     fun status(): String {
@@ -715,6 +720,14 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
         val files = checkNotNull(fs) { "This EditorView was made without a ProjectFs" }
         loading = true
         code.readOnly = files.isReadOnly(path)
+        // Read before it was asked for, as a program does with the files it starts with: shown
+        // now, so that the window's first picture has the text.
+        val ahead = files.ahead?.let { takeAhead(it, path) }
+        if (ahead != null) {
+            damaged = ahead.text.isDamaged
+            show(ahead.name, ahead.text.rope, path, style = ahead.style)
+            return
+        }
         launch {
             var name = path.substringAfterLast('/').substringAfterLast('\\')
             try {
@@ -749,6 +762,19 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 error = failure.message ?: failure::class.simpleName ?: "Could not read the file"
                 loading = false
             }
+        }
+    }
+
+    // What was read ahead of the file at [path], noted as what the disk has; nothing while a
+    // save is under way, which notes that itself.
+    private fun takeAhead(from: ReadAhead, path: String): FileAhead? {
+        if (!writing.tryLock()) return null
+        try {
+            val ahead = from.take(path) ?: return null
+            onDisk = lazy { FileMark.of(ahead.text.rope) }
+            return ahead
+        } finally {
+            writing.unlock()
         }
     }
 
@@ -1127,9 +1153,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
                 row(); itemsCenter(); gap(12.px); px(12.px); h(32.px); shrink0()
                 bg(palette.surface); borderB(1.px); borderColor(palette.border)
                 text((name ?: "No file") + if (modified) " •" else "") { medium() }
-                if (problem?.startsWith("Not saved") == true) {
-                    text(problem) { color(palette.danger) }
-                }
+                notSaved?.let { text(it) { color(palette.danger) } }
                 spacer()
                 // On a phone the bar is narrow: the status gives way on one line, the buttons stay.
                 text(status()) { color(palette.textMuted); ellipsis(); minW(0.px) }
@@ -1140,7 +1164,7 @@ class EditorView(private val fs: ProjectFs? = null, private val languages: Langu
             bar.popover(findOpen, onClose = { closeFind() }, placement = Placement.BelowEnd, takesFocus = true, dismissible = false, gap = 4f) {
                 findBar(this)
             }
-            if (problem != null && !problem.startsWith("Not saved")) {
+            if (problem != null && notSaved == null) {
                 div { p(16.px); text(problem) { color(palette.danger) } }
             } else if (name == null && !busy && pick != null) {
                 div {

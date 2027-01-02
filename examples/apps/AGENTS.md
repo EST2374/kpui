@@ -6,7 +6,7 @@ way an app developer would use kpui (KMP; hosted by `examples/desktop` and `exam
 - on a phone every day: `launcher`, `phone`, `contacts`, `messages`, `gallery` (kpui Photos),
   `camera`, `notes`, `files`, `calculator`, `clock`, `calendar`, `health` (with `steps`),
   `weather`, `maps`, `pdf`, `settings`, and `statusbar` (part of the launcher)
-- demos: `chat`, `music`, `isle`
+- demos: `chat`, `isle`
 - tools: `logs`, `db`, `viewer`, and `toolbox`, which opens them all
 
 The root `AGENTS.md` applies; besides it:
@@ -48,22 +48,34 @@ The root `AGENTS.md` applies; besides it:
 - **Isle** (`isle/`) is a second launcher, made to show what kpui can do: its own Android
   package (`examples/isle-android`), no home app, nothing shared with the launcher but the
   `AppCatalog` interface.
-- **Off Java's classes** (roadmap M11, part 5). The apps in `movedApps` of the build file, the notes
-  and the weather so far, and the files beside the apps' folders are common code: they take what they need of a
-  system from `examples/platform` (files, requests, unpacking, work in the background, the clock) and are built for Linux
+- **Off Java's classes** (roadmap M11, part 5). The apps in `movedApps` of the build file (the notes,
+  the weather, the calculator, the clock, and since then the phone with its contacts, the messages, the
+  camera, the PDF reader, the settings, the database client, the status bar, the health app and the
+  step counter) and the files beside the apps' folders are common code: they take what they need of a
+  system from `examples/platform` (files, requests, unpacking, work in the background, the clock, decimal
+  numbers as `Decimal`, time zones as `Zone`) and are built for Linux
   without a JVM too, where `examples/apps-native` has their programs. The compiler refuses `java.*`
   there; the few files of such an app that need the JVM lie in `src/jvmMain`. `movedFiles` names the single
-  files of the maps that the weather's radar draws on. To move an app, add it
+  files of an app that has not moved which one that has needs (the maps' tiles under the weather's
+  radar, the files' icons and sizes, the launcher's large clock, the calendar's words for a day), and `stayedFolders` the other way
+  round what of a moved app stays with the JVM (the contacts' own store). To move an app, add it
   to `movedApps`, give `examples/platform` what is missing with an adapter for every system, and
-  add its program. Its tests stay in `src/desktopTest`; what they cannot see, the files and the
-  drawing on Linux, is tested in `examples/platform` and `examples/apps-native`.
+  add its program, or, where Linux has nothing yet to give it (calls, messages, a camera), a test in
+  `examples/apps-native`'s `MovedAppsTest` that opens it there on what it makes up. Its tests that drive a window stay in `src/desktopTest`; those of its model alone
+  go to `src/commonTest`, which runs on Linux and, through `examples/isle-web`, in a browser too
+  (`ClockModelTest`, `CalculatorSumsTest`, `StepLogTest`, `ScreenTimeTest`). What neither can see, the files and the
+  drawing on Linux, is tested in `examples/platform` and `examples/apps-native`. `Decimal` and `Zone`
+  are Java's `BigDecimal` and `TimeZone` on the JVM (`actual typealias`), so an app that has not moved
+  hands its own to one that has; elsewhere they are written in Kotlin, and `examples/platform`'s tests
+  hold them to Java's answers (`PlainDecimalAgainstJavaTest`, `ZonesAgainstJavaTest`).
 - **The browser.** This module is a library for the JVM, yet `examples/isle-web` compiles part
   of it for the browser: the sources its build file lists (`appSources`), with stand-ins for
   the few classes of Java's library they use (`examples/isle-web/src/commonMain/kotlin/java`).
   A change that brings another Java class into one of those sources fails
   `./gradlew :examples:isle-web:compileKotlinWasmJs`: use Kotlin's own library there, or add
-  to the stand-ins what is small and exact (`JavaMathTest` and `JavaStandInsTest` hold them to
-  the JVM's answers). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
+  to the stand-ins what is small and exact (`JavaStandInsTest` holds them to
+  the JVM's answers; `java.math.BigDecimal` and `java.util.TimeZone` there are only other names for
+  `examples/platform`'s `Decimal` and `Zone`). A new app gets an entry in its `WebApps.kt`, and with that a page of its own.
   Files below `/home` stay in the browser (`KeptFiles`); the rest of its `java.io.File` is the
   page's memory.
   The PDF reader's real documents there are drawn by PDF.js (`WebPdf.kt`, `kpui-pdf.mjs`), which
@@ -74,9 +86,21 @@ The root `AGENTS.md` applies; besides it:
   WebUSB. A change to the packets is held against what the real `adb` sent (`src/recordedTest`, run by
   `AdbProtocolTest` on the JVM and `WebInstallerTest` in the browser). Neither way ever uninstalls
   an app or installs a lower version.
-- **Skins** (`skin/`, `docs/SKINS.md`). The calculator's look and arrangement can come from a manifest. A
-  new basic key gets a slot in `CalculatorContract`, whose version goes up; colours and sizes of keys
-  come from `Skin.look`, never from the view, or the validator measures something else than is drawn.
+- **Skins** (`kpui-skin`, `docs/SKINS.md`). All of the calculator's screens are drawn by the engine from
+  a manifest, its own look too (`OWN_LOOK` in `CalculatorSkins.kt`). A new key gets a slot in
+  `CalculatorContract`, whose version goes up, a line in `bind` and a place in every manifest that
+  arranges its screen. The keys' ids are the slots' (`keypad.digit.7`, `tools.history`), also within the
+  parts the app draws itself. `SkinTest` measures every skin in every mode.
+  The phone's dial pad and call pages are the same (`PhoneSkins.kt`, `PhoneContract`): a new button of
+  a call gets a slot, or takes another's place with `insteadOf`, and every skin is measured again by
+  `PhoneSkinTest`. On Android the phone, its calls and the call page share one `SkinHost` (`PhoneCalls.skins`).
+  The notes' list and an open note too (`NotesSkins.kt`, `NotesContract`, `NotesSkinTest`): what the app draws in
+  a part takes its look from a role (`lookOf("card")`), and what hangs from a button goes into `holds`.
+  The launcher's home screen, its edit mode and all apps too (`LauncherSkins.kt`, `LauncherContract`,
+  `LauncherSkinTest`): it lies on the wallpaper (`behind`, `ink`, `veil`, `alpha`). The pages are ordered by
+  numbers, so ask `LauncherView` for its boxes (`homeBox` and its like) and do not count heights by hand: a
+  skin may have the dock at the side. Hosts take the colour of the status bar's signs from the view (`darkSigns`),
+  not from the model.
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.

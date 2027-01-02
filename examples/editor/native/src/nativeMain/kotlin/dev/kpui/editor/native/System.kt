@@ -41,6 +41,12 @@ internal interface EditorSystem {
     /** The memory the process holds now and at most so far, as the system counts it. */
     fun memory(): String
 
+    /**
+     * Calls [onChange] with whether the system saves power, once soon and on every change; never
+     * where the system does not say so or nothing asks it yet, as on Windows.
+     */
+    fun watchPower(onChange: (saving: Boolean) -> Unit) {}
+
     /** Opens a web address in the user's browser. */
     fun openUrl(url: String)
 

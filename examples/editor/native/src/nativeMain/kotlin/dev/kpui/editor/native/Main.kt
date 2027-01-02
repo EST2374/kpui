@@ -4,6 +4,7 @@ import dev.kpui.*
 import dev.kpui.editor.model.EditorStore
 import dev.kpui.editor.model.LocalHistory
 import dev.kpui.editor.model.PathText
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecordedFs
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.projectRoot
@@ -36,9 +37,11 @@ fun main(args: Array<String>) {
         val given = paths.firstOrNull() ?: System.absolute(".")
         val isFolder = System.isDirectory(given)
         val folder = if (isFolder) given else projectRoot(PathText.parent(given) ?: given) { System.exists(it) }
+        val file = given.takeIf { !isFolder }
+        // The file is read while the window and its GPU are made, and is in its first picture.
+        val near = ReadAhead(System.fs, listOfNotNull(file))
         application {
-            val ide = IdeView(System.fs, folder, servers)
-            val file = given.takeIf { !isFolder }
+            val ide = IdeView(near, folder, servers)
             window(title = "kpui Editor — ${PathText.name(folder)}", width = 1200, height = 800) {
                 OpenedProbe(ide, file) { reportAndExit() }
             }
@@ -48,8 +51,11 @@ fun main(args: Array<String>) {
     }
     val plan = StartPlan.of(paths, { if (System.isDirectory(it)) true else if (System.exists(it)) false else null }) { System.exists(it) }
     val home = System.home
-    val files = System.history?.let { RecordedFs(System.fs, LocalHistory(it)) } ?: System.fs
-    val bench = Workbench(files, servers, home, FolderStore(PathText.child(home, ".config/kpui-editor"))) { System.exists(it) }
+    val store = FolderStore(PathText.child(home, ".config/kpui-editor"))
+    // The files to show are read while the window and its GPU are made, and are in its first picture.
+    val near = ReadAhead(System.fs, Workbench.filesAtStart(plan, store))
+    val files = System.history?.let { RecordedFs(near, LocalHistory(it)) } ?: near
+    val bench = Workbench(files, servers, home, store) { System.exists(it) }
     bench.shells = System.shells
     bench.links = System.links
     bench.pdfs = System.pdfs
@@ -57,6 +63,8 @@ fun main(args: Array<String>) {
     application {
         // The title stays as it is: an SDL window of kpui cannot be given another one (FEEDBACK.md 63).
         window(title = "kpui Editor", width = 1200, height = 800) { bench }
+        // While the system saves power the window draws fewer pictures, as the settings say.
+        System.watchPower(bench::systemSavesPower)
         bench.start(plan)
     }
     // The last window was closed: which files were open is written down for the next start.

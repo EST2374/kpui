@@ -16,9 +16,19 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # CI takes up to 55 minutes with its caches. This run has none of Gradle's and builds the
+    # Windows and macOS libraries on top, so it gets three times as long before it is stopped.
+    timeout-minutes: 180
+    env:
+      # The commit of SDL's tag release-3.4.18. A tag can be moved to other code, and this one is
+      # built and installed with sudo, so the clone is compared with it. It is in the cache's key
+      # too: a build that was kept was made from this commit.
+      SDL_COMMIT: 829a65d769d935c4852f8159e964312c0957260a
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every branch and commit, to see that the tag's commit is on main.
+          fetch-depth: 0
 
       - name: The tag is the version in gradle.properties
         run: |
@@ -29,7 +39,11 @@ jobs:
           fi
           case "$version" in *-SNAPSHOT) echo "A release cannot be a snapshot ($version)" >&2; exit 1;; esac
 
-      - uses: actions/setup-java@v4
+      # What is released has been through review and CI. A tag on another commit is refused.
+      - name: The commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           # 25 builds kpui-wgpu (Java's foreign function interface); the last one is the default.
@@ -37,25 +51,35 @@ jobs:
             25
             21
 
-      - uses: gradle/actions/setup-gradle@v4
+      # No cache written by another run goes into a release.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-disabled: true
 
-      # The same machine as CI: kpui-native's bindings are made from these headers.
+      # The same machine as CI, package for package: kpui-native's bindings are made from these
+      # headers, the desktop shell's tests link systemd's library, and SDL needs EGL's headers for
+      # the OpenGL ES contexts that GlesRendererTest draws in. `verify` fails without them.
       - name: Install rendering dependencies
         run: >-
           .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core mesa-vulkan-drivers
-          pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev
+          pkg-config libfreetype-dev libharfbuzz-dev libfontconfig-dev libicu-dev libpng-dev libsystemd-dev libegl-dev libgles-dev
 
       - name: Cache SDL3
         id: sdl3
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/sdl3
-          key: sdl3-release-3.4.18-console-${{ runner.os }}
+          key: sdl3-${{ env.SDL_COMMIT }}-console-egl-${{ runner.os }}
 
       - name: Build SDL3
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch release-3.4.18 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
+          commit=$(git -C "$RUNNER_TEMP/sdl" rev-parse HEAD)
+          if [ "$commit" != "$SDL_COMMIT" ]; then
+            echo "SDL's tag release-3.4.18 is at $commit, not at the pinned $SDL_COMMIT" >&2
+            exit 1
+          fi
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$HOME/sdl3" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
             -DSDL_UNIX_CONSOLE_BUILD=ON

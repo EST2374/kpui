@@ -25,10 +25,6 @@ import dev.kpui.examples.apps.messages.MessagesModel
 import dev.kpui.examples.apps.messages.MessagesView
 import dev.kpui.examples.apps.messages.SampleMessages
 import dev.kpui.examples.apps.messages.messagesThemes
-import dev.kpui.examples.apps.music.MusicModel
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.Page
-import dev.kpui.examples.apps.music.musicThemes
 import dev.kpui.examples.apps.notes.NoteColor
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesView
@@ -193,16 +189,6 @@ class FootFadeTest {
         model.openConversation(1)
         window.arrive()
         checkFoot(window, "messages-$m", "messages", messagesThemes(mode).current.palette.window, by = -23f)
-    }
-
-    @Test
-    fun theMusicFadesAboveThePlayer() = modes { mode, m ->
-        for (page in listOf(Page.Home, Page.OfPlaylist(1))) {
-            val model = MusicModel().apply { open(page) }
-            val window = open(520) { MusicView(model, musicThemes(mode)) }
-            window.arrive()
-            checkFoot(window, "music-${if (page == Page.Home) "home" else "playlist"}-$m", "music-page", if (mode == ThemeMode.Dark) rgb(0x121212) else rgb(0xFFFFFF), by = 17f)
-        }
     }
 
     @Test

@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/" aria-current="true">Docs</a>
         <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,27 +53,39 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <h1>Views and state</h1>
 <p class="lead">State lives in entities. A view is an entity that renders. kpui renders a view
 again when, and only when, something it read changed; all other views keep their elements,
 layout and draw operations from the last frame.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 
 <h2 id="state">State properties</h2>
 <p><code>var x by state(initial)</code> inside an <code>Entity</code> or <code>View</code> is a
@@ -169,6 +187,7 @@ not exist on the native desktop.</p>
 }</code></pre>
 
 <h2 id="window-size">The window's size</h2>
+<p class="since"><code>windowActive()</code>, <code>windowDensity()</code>, <code>contentSize()</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>windowSize()</code> and <code>windowSizeClass()</code> (<code>Compact</code>,
 <code>Medium</code>, <code>Expanded</code>, at 600 and 840 logical pixels) are state too. A
 view that reads the class renders again when a resize crosses a breakpoint; views that read
@@ -189,7 +208,7 @@ the page.</p>
     }
 }</code></pre>
 
-<h2 id="element-size">An element's size</h2>
+<h2 id="element-size">An element's size <span class="state">on main, not in 0.1.0</span></h2>
 <p>The window's size is not the room an element has: bars and panels take from it.
 <code>onSizeChange</code> tells how large the element came out, when it is first shown and
 whenever that changes. Keep it in a <code>state</code> to build what depends on it; the frame is

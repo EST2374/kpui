@@ -70,17 +70,17 @@ class PhoneLinesTest {
     @Test
     fun holdingOneCallsTheMailbox() {
         val (window, model) = open()
-        window.hold("key-1", 100)
+        window.hold("dial.key.1", 100)
         assertEquals("1", model.dial.typed, "a tap types the digit")
         assertTrue(line.calls.isEmpty())
         model.dial.backspace(); model.dial.lift()
-        window.hold("key-1", 700)
+        window.hold("dial.key.1", 700)
         window.advance(0)
         assertEquals("", model.dial.typed, "the digit does not stay")
         assertEquals(listOf(PlacedCall("+49 151 3311", mayCall = true)), line.calls)
         // After other digits the 1 is a digit, however long it is held.
-        window.click("key-0")
-        window.hold("key-1", 700)
+        window.click("dial.key.0")
+        window.hold("dial.key.1", 700)
         assertEquals("01", model.dial.typed)
         assertEquals(1, line.calls.size)
     }
@@ -89,7 +89,7 @@ class PhoneLinesTest {
     fun aSimWithoutAMailboxSaysSo() {
         line.voicemail = null
         val (window, _) = open()
-        window.hold("key-1", 700)
+        window.hold("dial.key.1", 700)
         window.advance(0)
         assertTrue(line.calls.isEmpty())
         assertTrue(window.shows("Your SIM has no mailbox number. Your network operator can tell you which number to call."))
@@ -100,10 +100,10 @@ class PhoneLinesTest {
     @Test
     fun onePhoneOneSimNothingToChoose() {
         val (window, model) = open()
-        assertTrue(window.find { it.key == "dial-sim" }.isEmpty())
+        assertTrue(window.find { it.key == "dial.sim" }.isEmpty())
         model.dial.enter("0170 9876543")
         window.renderFrame()
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(listOf(PlacedCall("01709876543", mayCall = true, sim = null)), line.calls)
     }
@@ -115,9 +115,9 @@ class PhoneLinesTest {
         assertTrue(window.shows("SIM 1") && window.shows("Magenta"), "the phone's default first")
         model.dial.enter("0170 9876543")
         window.renderFrame()
-        window.click("dial-sim")
+        window.click("dial.sim")
         assertTrue(window.shows("SIM 2") && window.shows("Work"))
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(PlacedCall("01709876543", mayCall = true, sim = 12), line.calls.last())
         assertTrue(window.shows("SIM 1"), "the next number starts with the default again")
@@ -129,7 +129,7 @@ class PhoneLinesTest {
         model.dial.enter("+49 170 9876543")
         window.renderFrame()
         assertTrue(window.shows("SIM 2"), "the pad shows the SIM this number keeps")
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(12, line.calls.last().sim)
         // The mailbox is the default SIM's.

@@ -76,12 +76,12 @@ class MadeUpCallsTest {
         window.wait(7_000)
         assertTrue(window.shows("0:07"), "the timer runs")
 
-        window.click("call-hold")
+        window.click("call.hold")
         assertEquals(CallPhase.Holding, line.call.phase)
-        window.click("call-hold")
+        window.click("call.hold")
         assertEquals(CallPhase.Active, line.call.phase)
 
-        window.click("call-hang-up")
+        window.click("call.end")
         window.wait(100)
         assertTrue(window.shows("Call ended"))
         window.wait(MadeUpCalls.CLOSES)
@@ -102,7 +102,7 @@ class MadeUpCallsTest {
         phone.dial.call("01701234567")
         window.wait(500)
         assertEquals("0170 1234567", line.call.number, "typed digits are written as the dial pad writes them")
-        window.click("call-hang-up")
+        window.click("call.end")
         // The answer that was on its way does not come after the end.
         window.wait(MadeUpCalls.ANSWERS + MadeUpCalls.CLOSES)
         assertNull(line.call.control)

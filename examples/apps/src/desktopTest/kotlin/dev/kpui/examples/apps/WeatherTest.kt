@@ -16,6 +16,7 @@ import dev.kpui.examples.apps.weather.WeatherKind
 import dev.kpui.examples.apps.weather.WeatherModel
 import dev.kpui.examples.apps.weather.WeatherPlatform
 import dev.kpui.examples.apps.weather.WeatherScreen
+import dev.kpui.examples.apps.weather.WeatherService
 import dev.kpui.examples.apps.weather.WeatherView
 import dev.kpui.examples.apps.weather.PrecipitationUnit
 import dev.kpui.examples.apps.weather.TemperatureUnit
@@ -68,6 +69,7 @@ class WeatherTest {
         location: PermissionState? = null,
         platform: WeatherPlatform = WeatherPlatform { Place("Graz", "Styria, Austria", 47.07, 15.44) },
         warningService: WarningService = WarningService.None,
+        service: WeatherService = this.service,
     ): Pair<HeadlessWindow, WeatherModel> {
         lateinit var window: HeadlessWindow
         val asker = if (location == null) null else object : PlatformAsker {
@@ -412,7 +414,13 @@ class WeatherTest {
         // Noon UTC is one o'clock in Vienna, the hour under way first.
         assertEquals(13, forecast.hourOf(forecast.nextHours().first().time))
         assertEquals("Sun", forecast.weekday(forecast.today!!))
-        assertEquals("07:25", forecast.clock(forecast.today!!.sunrise))
+        assertEquals("7:25", forecast.clock(forecast.today!!.sunrise))
+        TimeStyle.twelveHours = { true }
+        try {
+            assertEquals("7:25 AM", forecast.clock(forecast.today!!.sunrise), "as the phone's own clock writes it")
+        } finally {
+            TimeStyle.twelveHours = { false }
+        }
         assertTrue(forecast.days.all { it.high >= it.low })
 
         val places = OpenMeteo.readPlaces(
@@ -462,7 +470,7 @@ class WeatherTest {
         }
         assertEquals("Rain likely around 18:00", line(5))
         assertEquals("Rain likely around 23:00", line(10))
-        assertEquals("Rain likely around 00:00 tomorrow", line(11))
+        assertEquals("Rain likely around 0:00 tomorrow", line(11))
         assertEquals("Rain likely around 11:00 tomorrow", line(22))
         assertNull(line(5, chance = 40), "less likely than not")
         assertNull(forecast.likelyRain(emptyList(), now))
@@ -537,6 +545,45 @@ class WeatherTest {
     }
 
     @Test
+    fun thePlaceIsAskedAboutToAKilometre() {
+        val exact = Place("Home", "", 48.2083537, 16.3725042, here = true)
+        // Some 300 m to the north-east, in the same hundredth of a degree.
+        val near = Place("Corner", "", 48.2101234, 16.3741234, here = true)
+        val south = Place("Farm", "", -33.8567844, -0.0012345)
+        val decimals = Regex("""(?:latitude|longitude|lat|lon)=(-?[0-9.E-]+)""")
+        for (url in listOf<(Place) -> String>(OpenMeteo::forecastUrl, GeoSphereWarnings::url)) {
+            for (place in listOf(exact, near, south)) {
+                val said = decimals.findAll(url(place)).map { it.groupValues[1] }.toList()
+                assertEquals(2, said.size, "a latitude and a longitude in ${url(place)}")
+                assertTrue(said.all { Regex("""-?\d+\.\d{1,2}""").matches(it) }, "$said has two decimals at most")
+            }
+            assertEquals(url(exact), url(near), "a few hundred metres are not told")
+        }
+        assertTrue("latitude=48.21&longitude=16.37&" in OpenMeteo.forecastUrl(exact))
+        // What the user reads stays, and rounding twice changes nothing.
+        assertEquals(Place("Home", "", 48.21, 16.37, here = true), exact.rounded())
+        assertEquals(exact.rounded(), exact.rounded().rounded())
+    }
+
+    @Test
+    fun theServicesAreAskedWithARoundedPlace() {
+        val asked = ArrayList<String>()
+        val get: suspend (String) -> String = { url ->
+            asked += url
+            if ("open-meteo" in url) SampleWeather.forecastText(vienna, now) else """{"properties":{"warnings":[]}}"""
+        }
+        val found = Place("Vienna", "Austria", 48.2083537, 16.3725042)
+        val (window, model) = open(
+            location = PermissionState.Granted, platform = WeatherPlatform { found },
+            service = OpenMeteo(get), warningService = GeoSphereWarnings(get),
+        )
+        window.settle()
+        assertEquals("Vienna", model.here?.name)
+        assertEquals(2, asked.size, "the forecast and the warnings: $asked")
+        assertTrue(asked.none { "48.208" in it || "16.372" in it }, "$asked")
+    }
+
+    @Test
     fun viennasTimeIsThatOfTheZone() {
         val zone = java.time.ZoneId.of("Europe/Vienna")
         // Every quarter of an hour of two years, the four changes of the clock among them.
@@ -577,7 +624,7 @@ class WeatherTest {
 
     @Test
     fun theChanceOfRainIsOnTheHoursCardHoweverLongItsTitle() {
-        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 01:00 tomorrow."
+        // As wide as a small phone, where "Partly cloudy. Low 4°. Rain likely around 1:00 tomorrow."
         // takes two lines: the card was as high as with one, and cut off its last line.
         var twoLines = 0
         for (place in SampleWeather.PLACES) {
@@ -617,8 +664,10 @@ class WeatherTest {
             val next = window.find { it.text == "10 days" }.single()
             assertEquals(6, chances.size, what)
             for (chance in chances) {
-                assertEquals(chance.bounds.height, chance.visibleBounds.height, "$what: ${chance.text} is cut off")
-                assertTrue(next.bounds.top - chance.bounds.bottom >= 36f, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
+                // The text's baseline and the row's edge are each put on a whole pixel, which with some
+                // fonts leaves up to one of the empty part under the digits outside.
+                assertEquals(chance.bounds.height, chance.visibleBounds.height, 1.01f, "$what: ${chance.text} is cut off")
+                assertTrue(next.bounds.top - chance.bounds.bottom >= 24f + CARD_GAP, "$what: ${chance.text} ends at ${chance.bounds.bottom}, the next card's title begins at ${next.bounds.top}")
             }
             return next.bounds.top
         }
@@ -691,8 +740,9 @@ class WeatherTest {
             val between = edges.zipWithNext { above, below -> below.first - above.last - 1 }
             // To a pixel: where a corner's arc leaves the column is rounded to one.
             assertTrue(between.all { kotlin.math.abs(it - between[0]) <= 1 }, "the same space between all of them: $between of $edges")
-            // 12 px and, on each side of it, the part of a corner of 20 that leaves the column.
-            assertTrue(between[0] in 12 + 20..12 + 40, "12 px and two corners: $between")
+            // The gap of cards and, on each side of it, the part of a corner of 20 that leaves the column.
+            val gap = CARD_GAP.toInt()
+            assertTrue(between[0] in gap + 20..gap + 40, "$gap px and two corners: $between")
             java.io.File("build/weather").mkdirs()
             window.screenshot(java.io.File("build/weather/cards.png"))
         } finally {
@@ -829,7 +879,7 @@ class WeatherTest {
         // The most severe first, in its colour, and when it holds on Graz's clock.
         assertEquals(listOf(WarningLevel.Orange, WarningLevel.Yellow), model.warningsFor(graz).map { it.level })
         assertTrue(window.shows("Wind · Orange"))
-        assertTrue(window.shows("Until 07:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
+        assertTrue(window.shows("Until 7:00 tomorrow"), "an hour before noon to 18 hours after it, at UTC+1")
         assertTrue(window.shows("From 21:00 today until 13:00 tomorrow"))
         assertFalse(window.shows("What to expect"))
         window.click("warning-0")
@@ -960,12 +1010,24 @@ class WeatherTest {
         window.click("open-places")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertTrue(window.shows("Lisbon"))
+        val forecast = assertNotNull(model.forecasts[vienna.id])
         window.click("remove-${vienna.id}")
-        window.advance(0)
-        window.click("confirm-action")
         window.advance(0)
         assertEquals(listOf("Lisbon"), model.places.map { it.name })
         assertEquals("Lisbon", model.place?.name)
+        // At once, and back where it was, with its weather and as the place shown.
+        assertTrue(window.shows("Vienna removed"))
+        val fetches = service.fetches
+        window.clickText("Undo")
+        window.advance(0)
+        assertEquals(listOf("Vienna", "Lisbon"), model.places.map { it.name })
+        assertEquals("Vienna", model.place?.name)
+        assertEquals(forecast, model.forecasts[vienna.id])
+        assertEquals(fetches, service.fetches, "the forecast it had is still good")
+        window.click("remove-${vienna.id}")
+        window.advance(Said.STAYS_MILLIS)
+        assertFalse(window.shows("Vienna removed"))
+        assertEquals(listOf("Lisbon"), model.places.map { it.name })
         window.clickText("Lisbon")
         window.advance(Nav.SLIDE_MILLIS.toLong())
         assertEquals(WeatherScreen.Home, model.nav.top)

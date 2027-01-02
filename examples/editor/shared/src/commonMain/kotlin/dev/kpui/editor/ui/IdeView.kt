@@ -76,9 +76,11 @@ import dev.kpui.editor.model.PlainTokenizer
 import dev.kpui.editor.model.RenameLocal
 import dev.kpui.editor.model.Tokenizer
 import dev.kpui.editor.model.WebAddresses
+import dev.kpui.editor.model.SavingFrames
 import dev.kpui.editor.model.Search
 import dev.kpui.editor.model.SearchQuery
 import dev.kpui.editor.model.Shells
+import dev.kpui.editor.model.StateEnd
 import dev.kpui.editor.model.SymbolKind
 import dev.kpui.editor.model.SymbolMatch
 import dev.kpui.editor.model.TextChange
@@ -328,6 +330,13 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /** Starts the shells of the terminal under the editors; `null` leaves the terminal out. Set before the view shows. */
     var shells: Shells? by state(null)
 
+    /**
+     * Whether the settings offer how many pictures a second are drawn while the system saves
+     * power ([EditorSettings.savingFrames]). Whoever shows this view in a window that follows
+     * the system's power profile sets it; elsewhere the choice would change nothing.
+     */
+    var offersSavingFrames: Boolean by state(false)
+
     /** The project's terminals, from the first time one is asked for. */
     var terminals: TerminalTool? by state(null)
         private set
@@ -448,7 +457,16 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     // As [closedBookmarks], where a debugged program stops.
     private val closedBreakpoints = HashMap<String, List<Breakpoint>>()
     private val status = StatusBar()
+
+    // Whether the list of the project's files is older than a change on the disk. The list is
+    // made again ahead of the next search ([listAhead]), so what else was read from the files
+    // goes by [filesVersion], which counts the changes.
     private var indexStale = true
+        set(value) {
+            field = value
+            if (value) filesVersion++
+        }
+    private var filesVersion = 0
 
     // The declarations of the project's files as they were last read, for Go to Class and Go
     // to Symbol; those of the open files are read from their editors when they are asked for.
@@ -485,6 +503,12 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     /** Asks for a file from anywhere, to [open] it in a tab ([OpenFile]); `null` leaves the command out. */
     var onOpenFile: (() -> Unit)? by state(null)
+
+    /** Asks for a project on another machine that `ssh` reaches ([OpenOverSsh]); `null` leaves the command out. */
+    var onOpenSsh: (() -> Unit)? by state(null)
+
+    /** The machine the project is on where that is another one, shown beside the project's name; `null` on this one. */
+    var machine: String? by state(null)
 
     /** Closes this project ([CloseProject]); `null` leaves the command out. */
     var onCloseProject: (() -> Unit)? by state(null)
@@ -536,6 +560,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             symbolsStale = true
             if (bottomTool == BottomTool.Todos) todos?.follow(folder)
             launch {
+                listAhead()
                 followGit()
                 reloadFolder(folder)
                 // Another branch may bring other descriptions, or none.
@@ -556,6 +581,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         listing(root) { tree.load() }
         followGit()
         readLanguages()
+        listAhead()
         launch {
             try {
                 rootName = fs.displayName(root).ifEmpty { rootName }
@@ -567,7 +593,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }
     }
 
-    /** Writes every open file that has changes, as a phone does when the editor goes to the background. */
+    /**
+     * Writes every open file that has changes because somebody asked for it, as [EditorView.save]
+     * does: also over what another program wrote, and in UTF-8 where the file was in something else.
+     * Where nobody asked, as when the editor goes to the background, it is [saveAllUnasked].
+     */
     fun saveAll() {
         for (editor in editors.values) if (editor.isModified) editor.save()
     }
@@ -578,6 +608,22 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
      */
     fun saveAllUnasked() {
         for (editor in editors.values) editor.saveUnasked()
+    }
+
+    /**
+     * Saves as [saveAllUnasked] does where the editor may not come back to its open files: a phone
+     * calls this when it goes to the background, where the system may end it, and before another
+     * folder takes the project's place. The text of a file that could not be written goes into the
+     * local history, where the project has one, so that it is not lost with the editor.
+     */
+    fun saveBeforeLeaving() {
+        saveAllUnasked()
+        val history = fs.history ?: return
+        for (editor in editors.values.filter { it.isModified }) launch {
+            while (editor.isSaving) delay(FILES_WAIT_MILLIS)
+            val path = editor.path
+            if (path != null && editor.isModified) history.keep(path, StateEnd.Replaced) { editor.code.document.rope.toString() }
+        }
     }
 
     /**
@@ -1478,20 +1524,32 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     }
 
     /**
-     * Closes the tab at [index] of [group], saving its file first when it has changes. A file
-     * that waits for an answer because it changed on disk as well comes to the front instead:
-     * closing it would lose one of the two.
+     * Closes the tab at [index] of [group], once its file is saved when it has changes. Closing is
+     * not asking to save: a file that cannot be written, is not UTF-8 or changed on disk as well
+     * comes to the front instead and says why, since closing it would lose what is in the tab.
      */
     fun close(index: Int, group: Int = activeGroup) {
         val files = groupList.getOrNull(group) ?: return
         val path = files.paths.getOrNull(index) ?: return
         val editor = editors[path]
-        if (editor != null && editor.isModified && editor.changedOnDisk) {
-            activate(index, group)
-            return
+        if (editor != null && editor.isModified && editor.changedOnDisk) return stays(index, group)
+        // Text that was only shown has nowhere to be saved.
+        if (editor == null || !editor.isModified || editor.path == null) return drop(index, group)
+        launch {
+            editor.saveUnasked()
+            while (editor.isSaving) delay(FILES_WAIT_MILLIS)
+            // Other tabs may have come and gone meanwhile, and this one with them.
+            val holder = groupList.indexOfFirst { path in it.paths }
+            if (holder < 0 || editors[path] !== editor) return@launch
+            val at = groupList[holder].paths.indexOf(path)
+            if (editor.isModified) stays(at, holder) else drop(at, holder)
         }
-        if (editor != null && editor.isModified) editor.save()
-        drop(index, group)
+    }
+
+    // Shows a tab that could not be closed. On a phone the list with its cross lies over what it says.
+    private fun stays(index: Int, group: Int) {
+        activate(index, group)
+        switcherOpen = false
     }
 
     // Takes the tab away with its editor; what was not saved goes with it.
@@ -1959,7 +2017,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     editor.code.change(moved.changes(file.path, editor.code.document.rope))
                 } else {
                     // Read again: it may have changed since, and what is written is the whole file.
-                    var rope = Rope.of(fs.read(path))
+                    val before = fs.readRope(path)
+                    if (before.isDamaged) error("it is not UTF-8")
+                    var rope = before.rope
                     for (change in moved.changes(file.path, rope).reversed()) rope = rope.replace(change.start, change.end, change.text)
                     fs.write(path, rope.toString())
                 }
@@ -2166,8 +2226,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         findInFiles(findQuery)
     }
 
-    /** Looks for [query] in every file of the project, open files as they are in their editors. */
-    fun findInFiles(query: SearchQuery) {
+    /**
+     * Looks for [query] in every file of the project, open files as they are in their editors:
+     * at once, or with [typed] once the typing rests for a moment.
+     */
+    fun findInFiles(query: SearchQuery, typed: Boolean = false) {
         findQuery = query
         replaced = null
         findJob?.cancel()
@@ -2175,21 +2238,33 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             findResult = null
             leaveFindPlaces()
             finding = false
+            findWaits = false
             return
         }
         finding = true
+        findWaits = typed
         val open = openTexts()
         findJob = launch {
-            // Typing goes on: look once it rests.
-            delay(FIND_DELAY_MILLIS)
+            // Typing goes on: look once it rests. A search that was asked for starts now.
+            if (typed) delay(FIND_DELAY_MILLIS)
+            findWaits = false
             val files = indexedFiles().filter { fs.isNear(it.path) }
-            val result = withContext(Dispatchers.Default) {
-                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) })
+            val read = ProjectSearch.reading(fs, query)
+            val result = withContext(fs.readsOn) {
+                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: read(path) })
             }
             findResult = result
             if (findEdits) showFindPlaces(result)
             finding = false
         }
+    }
+
+    // Whether the search that runs still waits for the typing to rest.
+    private var findWaits = false
+
+    // Enter in the field: looks now for what was typed, instead of when the typing rests.
+    private fun findNow() {
+        if (findWaits) findInFiles(findQuery)
     }
 
     // What a search through the whole project reads.
@@ -2272,7 +2347,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     /**
      * Replaces every match of [findQuery] in the project with [replaceWith]: in an open file
      * in its editor, as one step that undo takes back, and in any other file on disk, as
-     * IntelliJ does. Looks again afterwards, so the list shows what is left.
+     * IntelliJ does. A file that is not open and not UTF-8 stays as it is and is named. Looks
+     * again afterwards, so the list shows what is left.
      */
     fun replaceAllInFiles() {
         val query = findQuery
@@ -2285,20 +2361,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Every match, not only the ones the list shows.
             val open = HashMap<String, Rope>()
             for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
-            val result = withContext(Dispatchers.Default) {
-                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = Int.MAX_VALUE)
+            val read = ProjectSearch.reading(fs, query)
+            val result = withContext(fs.readsOn) {
+                ProjectSearch.search(files, query, { path -> open[path]?.toString() ?: read(path) }, limit = Int.MAX_VALUE)
             }
             var matches = 0
             var changed = 0
+            val spared = ArrayList<String>()
             for (file in result.files) {
                 val editor = editors[file.file.path]?.takeIf { !it.loading && it.path == file.file.path }
                 val count = if (editor != null) {
                     Search.replaceAll(editor.code.document, query, replacement).also { editor.code.refresh() }
                 } else {
                     try {
-                        val (text, count) = ProjectSearch.replaceIn(fs.read(file.file.path), query, replacement)
-                        if (count > 0) fs.write(file.file.path, text)
-                        count
+                        val before = fs.readRope(file.file.path)
+                        if (before.isDamaged) {
+                            // Written back, every character that could not be read would be lost.
+                            spared += file.file.relative
+                            0
+                        } else {
+                            val (text, count) = ProjectSearch.replaceIn(before.rope.toString(), query, replacement)
+                            if (count > 0) fs.write(file.file.path, text)
+                            count
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
@@ -2310,8 +2395,15 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (count > 0) changed++
             }
             findInFiles(query)
-            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}"
+            replaced = "Replaced ${count(matches, "match")} in ${count(changed, "file")}" + notUtf8(spared)
         }
+    }
+
+    // What is said of the files that were left alone: the first few by name, there may be hundreds.
+    private fun notUtf8(files: List<String>): String {
+        if (files.isEmpty()) return ""
+        val more = files.size - SPARED_NAMED
+        return ". Not UTF-8 and left as ${if (files.size == 1) "it is" else "they are"}: " + files.take(SPARED_NAMED).joinToString() + if (more > 0) " and $more more" else ""
     }
 
     // The texts of the open files as they are now, for a search on another thread.
@@ -2323,18 +2415,42 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // The files of the project, listed again where something changed since the last time.
     private suspend fun indexedFiles(): List<FileIndex.File> {
+        // Somebody lists them right now: that list is this one's too.
+        listingFiles?.join()
         if (indexStale || index.files.isEmpty()) {
             indexStale = false
-            try {
-                index.scan()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                problem = failure.message ?: "Could not list $root"
+            // In a job of its own: who asked may give up (the next letter of a search was typed),
+            // and half a list would then pass for the whole one.
+            val job = launch {
+                try {
+                    index.scan()
+                } catch (cancelled: CancellationException) {
+                    indexStale = true
+                    throw cancelled
+                } catch (failure: Exception) {
+                    problem = failure.message ?: "Could not list $root"
+                }
+                indexed++
             }
-            indexed++
+            listingFiles = job
+            job.join()
         }
         return index.files
+    }
+
+    private var listingFiles: Job? = null
+    private var listsAhead: Job? = null
+
+    // Lists the project's files once nothing changes any more, before somebody asks: Find in Files,
+    // Go to File and the others then start with the list made. Not where every folder is a
+    // request to another machine.
+    private fun listAhead() {
+        if (!fs.isNear(root)) return
+        listsAhead?.cancel()
+        listsAhead = launch {
+            delay(LIST_AHEAD_MILLIS)
+            indexedFiles()
+        }
     }
 
     /** Opens the file at [path] with the [length] characters at [offset] selected, as a jump that Back returns from. */
@@ -2473,7 +2589,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     indexed++
                 }
                 val files = nearFiles()
-                projectSymbols = withContext(Dispatchers.Default) {
+                projectSymbols = withContext(fs.readsOn) {
                     ProjectSymbols.scan(files) { path -> open[path] ?: Rope.of(fs.read(path)) }
                 }
             } catch (cancelled: CancellationException) {
@@ -2567,8 +2683,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         val files = nearFiles()
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
-        val result = withContext(Dispatchers.Default) {
-            ProjectSearch.named(files, name, { path -> open[path]?.toString() ?: fs.readIfText(path) }, limit = MAX_OWN_USAGES)
+        val result = withContext(fs.readsOn) {
+            val read = ProjectSearch.reading(fs, ProjectSearch.nameQuery(name))
+            ProjectSearch.named(files, name, { path -> open[path]?.toString() ?: read(path) }, limit = MAX_OWN_USAGES)
         }
         val out = ArrayList<LspLocation>()
         for (file in result.files) {
@@ -2842,6 +2959,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Only where the host can ask for a path: the palette lists a command that has a handler.
             onOpenFolder?.let { ask -> onAction<OpenFolder> { ask() } }
             onOpenFile?.let { ask -> onAction<OpenFile> { ask() } }
+            onOpenSsh?.let { ask -> onAction<OpenOverSsh> { ask() } }
             onCloseProject?.let { close -> onAction<CloseProject> { close() } }
             if (fs.history != null) {
                 files.activePath?.let { file -> onAction<EarlierTexts> { openHistory(file) } }
@@ -2945,6 +3063,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 val list = behind?.takeIf { it.path == path }
                 if (list != null) onBack { returnToList(list) }
                 if (editor != null) {
+                    editor.notSaved?.takeIf { editor.isModified }?.let { notSaved(this, editor, it) }
                     child(editor)
                 } else {
                     val palette = theme.palette
@@ -2979,6 +3098,29 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             serverDialog(this)
         }
         return root
+    }
+
+    // Why the file in front is not saved, and what can be done about it: a phone has no status bar
+    // that says so, and maybe no Ctrl+S.
+    private fun notSaved(box: Div, editor: EditorView, why: String) {
+        val palette = theme.palette
+        box.div {
+            id("notSaved")
+            col(); shrink0(); pt(8.px); px(12.px)
+            bg(palette.window); borderB(1.px); borderColor(palette.border)
+            text(why) { textColor(palette.danger); textSize(13.px) }
+            div {
+                row(); justifyEnd(); gap(4.px)
+                fun answer(key: String, name: String, take: () -> Unit) =
+                    button(name, ButtonVariant.Ghost) { id(key); h(44.px); keepFocus(); onClick { take() } }
+                if (editor.changedOnDisk) {
+                    answer("keepMine", "Keep mine") { editor.save() }
+                    answer("loadFromDisk", "Load from disk") { editor.reload() }
+                } else {
+                    answer("saveAnyway", "Save") { editor.save() }
+                }
+            }
+        }
     }
 
     /** The bar over a phone's editor: the project, the file in front (which switches files), search and commands. */
@@ -3251,7 +3393,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
 
     // Whether the host can open anything else: a folder, a file or a project opened lately.
     private fun opensProjects(): Boolean =
-        onOpenFolder != null || onOpenFile != null || (onOpenRecent != null && recentProjects.isNotEmpty())
+        onOpenFolder != null || onOpenFile != null || onOpenSsh != null || (onOpenRecent != null && recentProjects.isNotEmpty())
 
     /**
      * The project's menu under [anchor]: Open folder and Open file with their keys, the
@@ -3267,6 +3409,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         }) {
             action(OpenFolder, mnemonic = 'o')
             action(OpenFile, mnemonic = 'f')
+            if (onOpenSsh != null) action(OpenOverSsh, mnemonic = 's')
             if (openRecent != null && recents.isNotEmpty()) {
                 separator()
                 section("Recent projects")
@@ -3317,6 +3460,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                 if (canOpen) {
                     action(OpenFolder, mnemonic = 'o')
                     action(OpenFile, mnemonic = 'f')
+                    if (onOpenSsh != null) action(OpenOverSsh, mnemonic = 'h')
                     submenu("Open recent", enabled = openRecent != null && recents.isNotEmpty(), mnemonic = 'r') {
                         if (openRecent != null) for (project in recents.take(RECENT_IN_MENU)) recentItem(this, project, openRecent)
                     }
@@ -3497,6 +3641,8 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
                     id("projectName")
                     row(); itemsCenter(); gap(4.px); h(26.px); px(6.px); minW(0.px); rounded(6.px)
                     text(rootName) { medium(); maxLines(1); ellipsis(); minW(0.px) }
+                    // Whose files these are, where they are another machine's.
+                    machine?.let { text(it) { textSize(12.px); textColor(palette.textMuted); maxLines(1); ellipsis(); minW(0.px) } }
                     // The project's name lists what else can be opened, as the project widget of
                     // IntelliJ's new UI does: a folder, a file, the projects opened lately.
                     if (opens) {
@@ -4607,8 +4753,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             // Down goes into the matches, as in IntelliJ; the field keeps its other keys.
             onKeyDown { event -> if (event.key == Keys.Down) findMatches.focus() else event.propagate() }
             // The matches are there already: this puts the keyboard away, which covers half of them.
-            if (phone) onSubmit { findMatches.focus() }
-        }) { findInFiles(findQuery.copy(text = it)) }
+            // With a keyboard of keys, Enter looks at once for what was just typed.
+            onSubmit { if (phone) findMatches.focus() else findNow() }
+        }) { findInFiles(findQuery.copy(text = it), typed = true) }
         if (phone) box.div {
             row(); itemsCenter(); gap(4.px); h(52.px); pl(8.px); pr(4.px); shrink0()
             field(this)
@@ -5252,6 +5399,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private class Scanned(val symbols: List<ImportSymbol>, val implicit: Set<String>)
 
     private val scannedFiles = HashMap<String, Scanned>()
+    private var scannedAt = 0
 
     // The names the project's files declare for imports, and the namespaces the C# file at
     // [forPath] has without a using: the implicit ones of its own project file and the global
@@ -5259,11 +5407,11 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
     private suspend fun projectImports(forPath: String): ProjectImports {
         val open = HashMap<String, Rope>()
         for ((path, editor) in editors) if (!editor.loading && editor.path == path) open[path] = editor.code.document.rope
-        if (indexStale || index.files.isEmpty()) {
-            indexStale = false
+        if (scannedAt != filesVersion) {
+            scannedAt = filesVersion
             scannedFiles.clear()
-            index.scan()
         }
+        indexedFiles()
         val symbols = ArrayList<ImportSymbol>()
         val implicit = HashSet<String>()
         val sources = nearFiles().filter { ImportLanguage.of(it.name) != null || it.name.endsWith(".csproj") }.take(MAX_IMPORT_FILES)
@@ -5272,7 +5420,7 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
         fun projectOf(path: String) = projects.filter { path.startsWith(it) }.maxByOrNull { it.length } ?: ""
         val own = projectOf(forPath)
         val missing = sources.filter { it.path in open || it.path !in scannedFiles }
-        val read = withContext(Dispatchers.Default) { missing.readAtOnce { scan(it.path, open[it.path] ?: Rope.of(fs.read(it.path))) } }
+        val read = withContext(fs.readsOn) { missing.readAtOnce { scan(it.path, open[it.path] ?: Rope.of(fs.read(it.path))) } }
         val now = HashMap<String, Scanned>()
         for ((i, file) in missing.withIndex()) {
             val scanned = read[i] ?: continue
@@ -5601,8 +5749,9 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             if (refused != null) text(refused) { textColor(palette.danger) }
             div {
                 row(); gap(8.px); justifyEnd(); wrap()
-                button("Cancel") { id("deleteCancel"); onClick { deleting = emptyList() } }
-                button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); autoFocus(); onClick { confirmDelete() } }
+                // The focus starts here, as in every question about a loss: Enter alone loses nothing.
+                button("Cancel") { id("deleteCancel"); autoFocus(); onClick { deleting = emptyList() } }
+                button("Delete", ButtonVariant.Danger) { id("deleteConfirm"); onClick { confirmDelete() } }
             }
         }
     }
@@ -5693,6 +5842,26 @@ class IdeView(private val fs: ProjectFs, val root: String, servers: List<Languag
             checkbox(now.wrapText, "Wrap long lines in Markdown and text files") { changeSettings(now.copy(wrapText = it)) }
             checkbox(now.wrapCode, "Wrap long lines in all other files") { changeSettings(now.copy(wrapCode = it)) }
             checkbox(now.stickyLines, "Keep the lines of the class and function in view at the top") { changeSettings(now.copy(stickyLines = it)) }
+            if (offersSavingFrames) savingFrames(this, now)
+        }
+    }
+
+    // How many pictures a second while the system saves power.
+    private fun savingFrames(box: Div, now: EditorSettings) {
+        val muted = theme.palette.textMuted
+        box.apply {
+            text("Pictures a second while the system saves power") { medium() }
+            div {
+                row(); gap(16.px)
+                for (frames in SavingFrames.entries) {
+                    val name = if (frames.rate == 0) "No limit" else "At most ${frames.rate}"
+                    radio(now.savingFrames == frames, name) { changeSettings(now.copy(savingFrames = frames)) }
+                }
+            }
+            // What a limit costs and what it does not, which its name cannot say.
+            text("Scrolling and animations are drawn less often then. Keys and clicks show at once as always.") {
+                textColor(muted); textSize(12.px)
+            }
         }
     }
 
@@ -5897,6 +6066,9 @@ enum class BottomTool { Problems, Usages, Hierarchy, Find, Todos, Log, History, 
 // How often a rename or a delete looks whether a file is still being read or written.
 private const val FILES_WAIT_MILLIS = 10L
 
+/** How many files that Replace in Files left alone are named. */
+private const val SPARED_NAMED = 3
+
 // How long files wait for what a language server says of their new names. TypeScript's reads the whole project for it.
 private const val SERVER_WAIT_MILLIS = 10_000L
 
@@ -5929,7 +6101,10 @@ private const val WATCH_DELAY = 150L
 private const val GIT_DELAY = 200L
 
 // How long Find in Files waits for typing to rest before it looks.
-private const val FIND_DELAY_MILLIS = 150L
+private const val FIND_DELAY_MILLIS = 75L
+
+// How long the project's files stay as they are before they are listed for the next search.
+private const val LIST_AHEAD_MILLIS = 400L
 
 // The most C# or Java files Generate reads for base classes and entities.
 private const val MAX_GENERATE_FILES = 2000

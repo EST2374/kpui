@@ -450,6 +450,9 @@ open class Div : Element(), Styled, ParentElement {
 
     private var key: Any? = null
 
+    // Whether [key] stands for the element in its whole view ([movableId]).
+    private var moves = false
+
     // Indices of the children that were marked (Element.dirtyBelow) since this element was
     // laid out: on a marked way, only they are visited, without looking at the others.
     private var dirtyChildren: IntArray? = null
@@ -707,7 +710,30 @@ open class Div : Element(), Styled, ParentElement {
      * parent is used, which is fine for static layouts; set an id on items of lists that can
      * reorder so scroll position, focus and animations follow the item.
      */
-    fun id(key: Any): Div = apply { this.key = key }
+    fun id(key: Any): Div = apply {
+        this.key = key
+        moves = false
+    }
+
+    /**
+     * Gives the element an identity in the whole view that builds it, not only among its
+     * siblings: in another container, or in one more, it is still the same element. Its scroll
+     * position, its caret and the focus go with it, and so do those of the elements in it. For
+     * an arrangement that changes while it is shown:
+     *
+     * ```
+     * fun Div.notes() = div { movableId("notes"); overflowYScroll(); ... }
+     *
+     * div { if (wide) { row(); notes(); preview() } else div { toolbar(); notes() } }
+     * ```
+     *
+     * No two elements of one view may have the same [key] here. Otherwise it is as [id], which
+     * is enough for what only changes its place among its siblings.
+     */
+    fun movableId(key: Any): Div = apply {
+        this.key = key
+        moves = true
+    }
 
     fun enabled(value: Boolean): Div = apply { enabled = value }
 
@@ -1489,13 +1515,16 @@ open class Div : Element(), Styled, ParentElement {
     /** Whether [elementId] is from an earlier layout and still says where this element is. */
     private fun hasCurrentId(cx: Window): Boolean {
         if (!::elementId.isInitialized || elementId.parent !== cx.currentId) return false
+        if (elementId.moves != moves) return false
         val own = key
         return if (own != null) elementId.key == own else (elementId.key as? Int) == indexInParent
     }
 
     override fun buildLayout(cx: Window): LayoutNode {
         if (dirtyBelow) dirtyBelow = false
-        if (hasCurrentId(cx)) cx.pushId(elementId) else elementId = cx.pushId(key ?: indexInParent)
+        val own = key
+        if (hasCurrentId(cx)) cx.pushId(elementId)
+        else elementId = if (moves && own != null) cx.pushMovingId(own) else cx.pushId(own ?: indexInParent)
         val outerValues = cx.inherited
         val values = provided
         if (values != null) cx.inherited = values
@@ -1687,23 +1716,27 @@ open class Div : Element(), Styled, ParentElement {
         val scrollsY = s.overflowY == Overflow.Scroll
         var scrollX = 0f
         var scrollY = 0f
+        var maxScrollY = 0f
         var state: ElementState? = null
         if (scrollsX || scrollsY) {
             state = cx.state(elementId)
             // Compared with the range of the last paint, which the offset was kept within. A new
             // state has neither, so a sticky container starts at its end.
-            val wasAtBottom = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+            val wasAtBottom = state.offsetY >= state.rangeY - ScrollHandle.AT_END_SLOP
             state.maxScrollX = if (scrollsX) max(0f, node.contentWidth - node.width) else 0f
-            state.maxScrollY = if (scrollsY) max(0f, node.contentHeight - node.height) else 0f
+            state.rangeY = if (scrollsY) scrollRange() else 0.0
             // Offsets saved before the window was made again win over sticking to the end.
             val restoring = state.restoring && !placesOwnScroll
-            if (sticksToBottom && wasAtBottom && !placesOwnScroll && !restoring) state.scrollY = state.maxScrollY
+            if (sticksToBottom && wasAtBottom && !placesOwnScroll && !restoring) state.offsetY = state.rangeY
             scrollHandle?.attach(cx, elementId, state, this)
             if (restoring) state.continueRestore()
             state.scrollX = state.scrollX.coerceIn(0f, state.maxScrollX)
-            state.scrollY = state.scrollY.coerceIn(0f, state.maxScrollY)
+            state.offsetY = state.offsetY.coerceIn(0.0, state.rangeY)
             scrollX = cx.snap(state.scrollX)
-            scrollY = cx.snap(state.scrollY)
+            // From where the layout of the content begins, which for a long list is not its first row.
+            val leftOut = leftOutAbove
+            scrollY = cx.snap((state.offsetY - leftOut).toFloat())
+            maxScrollY = (state.rangeY - leftOut).toFloat()
         }
         // Scrolled content goes on behind the bar at the foot, and ends at the others; what is in
         // a box that does not scroll may fill the place behind all of them.
@@ -1742,9 +1775,9 @@ open class Div : Element(), Styled, ParentElement {
         paintOverlay(bounds, cx)
         if (values != null) cx.inherited = outerValues
         if (underBar) {
-            if (scrollY < state!!.maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
+            if (scrollY < maxScrollY) cx.fadeUnderBar(ground, bounds.x, bounds.bottom, bounds.width)
         } else if (scrollsY && s.footFade > 0f) {
-            cx.fadeAtFoot(state!!, ground, bounds, s.footFade, state.maxScrollY - scrollY)
+            cx.fadeAtFoot(state!!, ground, bounds, s.footFade, maxScrollY - scrollY)
         }
 
         if (clips) cx.popClip()
@@ -1777,6 +1810,16 @@ open class Div : Element(), Styled, ParentElement {
      * keeps its position on an item does; [stickToBottom] is then its business too.
      */
     internal open val placesOwnScroll: Boolean get() = false
+
+    /**
+     * How much of the content above the first child the layout leaves out, in logical pixels. A
+     * list lays out only the rows in view, and a million rows down a `Float` could not say where
+     * they are to a pixel; so it lays them out near its top, and says here how far up that is.
+     */
+    internal open val leftOutAbove: Double get() = 0.0
+
+    /** How far the content can be scrolled up, once it is laid out. */
+    internal open fun scrollRange(): Double = max(0f, node.contentHeight - node.height).toDouble()
 
     /** Whether its content moves sideways behind its box, without scrolling, as a pager's pages do. */
     internal open val movesSideways: Boolean get() = false
@@ -1877,6 +1920,6 @@ internal object Scrollbar {
         if (maxScroll <= 0f || track <= thumb) 0f else (track - thumb) * (scroll / maxScroll)
 
     /** The scroll offset that puts the thumb [offset] from the start of the track; the inverse of [thumbOffset]. */
-    fun scrollFor(offset: Float, track: Float, thumb: Float, maxScroll: Float): Float =
-        if (track <= thumb) 0f else (offset / (track - thumb) * maxScroll).coerceIn(0f, maxScroll)
+    fun scrollFor(offset: Float, track: Float, thumb: Float, maxScroll: Double): Double =
+        if (track <= thumb) 0.0 else (offset / (track - thumb) * maxScroll).coerceIn(0.0, maxScroll)
 }

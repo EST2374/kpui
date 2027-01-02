@@ -1,6 +1,8 @@
 package dev.kpui.examples.isle.web
 
-import dev.kpui.examples.apps.clock.Alarm
+import dev.kpui.examples.apps.SaidException
+import dev.kpui.examples.apps.files.DiskFiles
+import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
@@ -33,6 +35,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 /**
  * The classes of Java's library that stand in the page for the ones the example apps use: they
@@ -48,7 +51,6 @@ class JavaStandInsTest {
         assertEquals(7_200_000, vienna.getOffset(1_806_195_600_000))
         assertEquals(7_200_000, vienna.getOffset(1_824_944_399_999))
         assertEquals(3_600_000, vienna.getOffset(1_824_944_400_000))
-        assertEquals(3_600_000, vienna.rawOffset)
         assertEquals(20_700_000, TimeZone.getTimeZone("Asia/Kathmandu").getOffset(1_800_000_000_000))
         assertEquals("UTC", TimeZone.getTimeZone("Nowhere/Atall").id)
         assertTrue("Europe/Vienna" in TimeZone.getAvailableIDs() && "UTC" in TimeZone.getAvailableIDs())
@@ -65,16 +67,6 @@ class JavaStandInsTest {
         // The day before at the same time by the clock is 23 hours earlier.
         calendar.add(Calendar.DAY_OF_MONTH, -1)
         assertEquals(1_806_195_600_000 - 23 * 3_600_000, calendar.timeInMillis)
-    }
-
-    @Test
-    fun alarmsKeepToTheClockWhenItChanges() {
-        val march = 1_806_195_600_000 / 86_400_000
-        // 2:30 is skipped, so the alarm rings when the clock jumps to 3:00.
-        assertEquals(1_806_195_600_000, Alarm.moment(march, 2, 30, vienna))
-        assertEquals(1_806_195_600_000 - 60_000, Alarm.moment(march, 1, 59, vienna))
-        // 2:30 comes twice; Java takes the second one, by winter time.
-        assertEquals(1_824_944_400_000 + 30 * 60_000, Alarm.moment(1_824_944_400_000 / 86_400_000, 2, 30, vienna))
     }
 
     @Test
@@ -113,6 +105,53 @@ class JavaStandInsTest {
         RandomAccessFile(file, "rw").use { it.setLength(3) }
         assertContentEquals(ByteArray(3), file.readBytes())
         file.delete()
+    }
+
+    @Test
+    fun aFileIsReadFromAnyPlace() {
+        val file = File("/places-test")
+        assertFailsWith<IOException> { RandomAccessFile(file, "r") }
+        file.writeText("0123456789")
+        RandomAccessFile(file, "r").use {
+            assertEquals(10, it.length())
+            val three = ByteArray(3)
+            it.seek(4)
+            it.readFully(three)
+            assertEquals("456", three.decodeToString())
+            it.readFully(three)
+            assertEquals("789", three.decodeToString(), "it goes on behind what was read")
+            assertFailsWith<EOFException> { it.readFully(three) }
+            assertFailsWith<IOException> { it.setLength(3) }
+        }
+        assertEquals(10, file.length())
+        file.delete()
+    }
+
+    /** The files app tells a zip that was cut short from one that is none at all. */
+    @Test
+    fun aZipThatCannotBeUnpackedSaysWhatIsWrongWithItHereToo() = runTest {
+        val root = File("/zip-test")
+        val disk = DiskFiles(root)
+        root.mkdirs()
+        ZipOutputStream(File(root, "good.zip").outputStream()).use { out ->
+            for (name in listOf("a.txt", "b.txt")) {
+                out.putNextEntry(ZipEntry(name))
+                out.write(ByteArray(500) { 'x'.code.toByte() })
+                out.closeEntry()
+            }
+        }
+        val good = File(root, "good.zip").readBytes()
+        File(root, "half.zip").writeBytes(good.copyOf(700))
+        File(root, "first.zip").writeBytes(good.copyOf(30 + 5 + 500))
+        File(root, "none.zip").writeText("no archive at all, only a text that is long enough")
+        assertEquals("good", disk.extract("good.zip"))
+        assertEquals(500, File(root, "good/b.txt").length())
+        for ((name, said) in listOf("half" to "ends too early", "first" to "ends too early", "none" to "is no zip file")) {
+            val message = assertFailsWith<SaidException>(name) { disk.extract("$name.zip") }.message!!
+            assertTrue(said in message, message)
+            assertFalse(File(root, name).exists(), "$name leaves nothing behind")
+        }
+        root.deleteRecursively()
     }
 
     @Test

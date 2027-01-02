@@ -99,6 +99,9 @@ fun ParentElement.topTitle(block: Div.() -> Unit): Div {
  * has to be. It takes the room that the rest of the bar leaves, so the actions after it stand at
  * the bar's end, and a text in it may end in an ellipsis.
  *
+ * A text in it is 20 px in medium weight, as the title a [topBar] has there, without saying so; a
+ * second line under it takes a size and a weight of its own.
+ *
  * Outside of an [underTop] it has no ground. Returns the box with the ground.
  */
 fun ParentElement.topHeading(back: (Div.() -> Unit)? = null, block: Div.() -> Unit): Div {
@@ -109,6 +112,8 @@ fun ParentElement.topHeading(back: (Div.() -> Unit)? = null, block: Div.() -> Un
     val floats = TopGround.current
     heading.apply {
         row(); itemsCenter(); minW(0.px); minH(PART_SIZE.px); px(16.px); corners(PART_RADIUS.px)
+        // The box's, so that the `undertop.heading` rule sets them.
+        textSize(20.px); fontWeight(FontWeight.Medium)
         if (floats) floatingGround()
         if (back != null) {
             pl(0.px)

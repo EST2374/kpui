@@ -401,6 +401,49 @@ class SdlWindowTest {
         assertEquals("kpui ✓", host.clipboardText)
     }
 
+    // The frames drawn in [millis] while something asks for one after each, as an animation does.
+    private fun framesIn(millis: Long): Int {
+        var frames = 0
+        var last = host.window.frameTimeNanos
+        val end = nowMillis() + millis
+        while (nowMillis() < end) {
+            host.requestFrame()
+            loop.step(0)
+            val time = host.window.frameTimeNanos
+            if (time != last) {
+                last = time
+                frames++
+            }
+        }
+        return frames
+    }
+
+    @Test
+    fun aWindowWithAHighestRateDrawsNoMoreFramesThanThat() {
+        host.window.maxFrameRate = 20f
+        // The first at once, then one every 50 ms; a machine that is busy draws fewer, never more.
+        val held = framesIn(500)
+        assertTrue(held in 5..11, "$held frames in half a second at 20 a second")
+        host.window.maxFrameRate = 0f
+        val free = framesIn(500)
+        assertTrue(free > 11, "$free frames in half a second without a limit")
+    }
+
+    @Test
+    fun aClickEndsTheWaitForTheNextFrame() {
+        // A step of ten seconds: nothing in this test waits that long.
+        host.window.maxFrameRate = 0.1f
+        host.requestFrame()
+        loop.step(0)
+        val first = host.window.frameTimeNanos
+        host.requestFrame()
+        loop.step(0)
+        loop.step(0)
+        assertEquals(first, host.window.frameTimeNanos, "the next frame is held back")
+        click(50f, 50f)
+        assertTrue(host.window.frameTimeNanos != first, "the frame after a click comes at once")
+    }
+
     @Test
     fun keyNamesAreTheJvmHosts() {
         assertEquals("enter", keyName(SDLK_RETURN))
@@ -408,6 +451,24 @@ class SdlWindowTest {
         assertEquals("z", keyName('Z'.code.toUInt()))
         assertEquals("1", keyName('1'.code.toUInt()))
         assertEquals(null, keyName(SDLK_LCTRL))
+    }
+
+    @Test
+    fun theNumberPadsKeysAreTheOnesTheyStandFor() {
+        click(50f, 50f)
+        // As SDL makes a key event's code of a key, with the hint the event loop gave it.
+        fun press(scancode: SDL_Scancode, mod: UInt) {
+            val code = SDL_GetKeyFromScancode(scancode, mod.toUShort(), true)
+            send(SDL_EVENT_KEY_DOWN) { key.key = code; key.scancode = scancode; key.mod = mod.toUShort(); key.down = true }
+        }
+        for (scancode in listOf(SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_PLUS, SDL_SCANCODE_KP_DIVIDE, SDL_SCANCODE_KP_ENTER)) press(scancode, SDL_KMOD_NUM)
+        // With NumLock off, and with Control for a shortcut.
+        for (scancode in listOf(SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_PERIOD)) press(scancode, 0u)
+        press(SDL_SCANCODE_KP_MINUS, SDL_KMOD_NUM or SDL_KMOD_LCTRL)
+        assertEquals(
+            listOf("click", "key 4 types 4", "key + types +", "key / types /", "key enter", "key left", "key home", "key delete", "key - ctrl"),
+            probe.log,
+        )
     }
 
     /** SDL's own layout, which the offscreen driver has, is the US one. */

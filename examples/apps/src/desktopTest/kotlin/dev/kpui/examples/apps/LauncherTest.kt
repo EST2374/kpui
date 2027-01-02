@@ -23,6 +23,7 @@ import dev.kpui.examples.apps.launcher.LauncherClock
 import dev.kpui.examples.apps.launcher.LauncherLayout
 import dev.kpui.examples.apps.launcher.LauncherModel
 import dev.kpui.examples.apps.launcher.LauncherView
+import dev.kpui.examples.apps.settings.settingsThemes
 import dev.kpui.examples.apps.launcher.LauncherWidgets
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WidgetInfo
@@ -467,7 +468,7 @@ class LauncherTest {
     @Test
     fun theDrawerGoesOnAsFastAsTheFingerThatLetItGo() {
         // Pulled 160 of the 320 or so pixels at 625 a second, 5 a frame.
-        fun shift() = window.boundsOf("search").y
+        fun shift() = window.boundsOf("search").y - 12f
         host.renderFrame()
         fingerDown(195f, 600f)
         for (step in 1..32) {
@@ -969,6 +970,39 @@ class LauncherTest {
         m.refresh()
         assertEquals(listOf("sample.maps"), m.dockIds)
         assertEquals(listOf("sample.maps"), LauncherLayout.parse(store.load())?.dock, "and saved without it")
+    }
+
+    /** As after an update of a package that has one activity less: its others are all still there. */
+    @Test
+    fun anAppThatIsGoneLeavesItsCellFreeAndItsFolder() {
+        // Two of them: an app in a folder has no cell of its own beside it.
+        val gone = "sample.unknown"
+        val inFolder = "sample.unknown-too"
+        val text = "kpui-launcher 3\ndock sample.phone $gone\npage sample.mail $gone sample.maps folder:1\nwidgets\n" +
+            "folder folder:1 n:Day sample.clock $inFolder sample.notes\n"
+        val home = listOf("sample.mail", null, "sample.maps", "folder:1")
+
+        val store = MemoryStore(text)
+        val m = LauncherModel(catalog, LauncherClock { "09:41" to "today" }, store = store)
+        assertEquals(listOf("sample.phone"), m.dockIds)
+        assertEquals(home, m.pages[0].take(4), "nothing moves up into its place")
+        assertEquals(listOf("sample.clock", "sample.notes"), m.folders.getValue("folder:1").apps)
+        m.refresh()
+        assertEquals(home, m.pages[0].take(4))
+
+        // And when it goes while the launcher runs.
+        var there = true
+        val changing = object : AppCatalog by catalog {
+            override fun apps() = catalog.apps() + if (there) listOf(gone, inFolder).map { LauncherApp(it, "Unknown", 0f) } else emptyList()
+        }
+        val running = LauncherModel(changing, LauncherClock { "09:41" to "today" }, store = MemoryStore(text))
+        assertEquals(gone, running.pages[0][1])
+        assertTrue(inFolder in running.folders.getValue("folder:1").apps)
+        there = false
+        running.refresh()
+        assertEquals(listOf("sample.phone"), running.dockIds)
+        assertEquals(home, running.pages[0].take(4))
+        assertEquals(listOf("sample.clock", "sample.notes"), running.folders.getValue("folder:1").apps)
     }
 
     @Test
@@ -2208,14 +2242,14 @@ class LauncherTest {
         model.startEditing()
         model.showPage(0)
         host.renderPng()
-        window.click("remove-page")
+        window.click("edit.remove-page")
         host.renderPng()
         assertTrue(window.shows("Remove page 1?"), "a page, its apps and widgets go only after a yes")
         assertTrue(window.shows("Its "), "it says what goes with the page")
         window.click("removal-cancel")
         host.renderPng()
         assertEquals(2, model.pages.size, "cancelled, the page stays")
-        window.click("remove-page")
+        window.click("edit.remove-page")
         host.renderPng()
         window.click("removal-confirm")
         host.renderPng()
@@ -2361,7 +2395,7 @@ class LauncherTest {
         window.click("removal-confirm")
         host.renderPng()
         assertNull(model.clockSpot)
-        window.click("open-settings")
+        window.click("edit.settings")
         host.renderPng()
         window.click("clock-shown")
         host.renderPng()
@@ -2435,7 +2469,7 @@ class LauncherTest {
         host.renderPng()
         model.startEditing()
         host.renderPng()
-        window.click("open-settings")
+        window.click("edit.settings")
         host.renderPng()
         window.click("search-bottom")
         window.click("clock-center")
@@ -2464,7 +2498,7 @@ class LauncherTest {
         model.startEditing()
         host.renderPng()
         assertTrue(model.darkSigns)
-        window.click("open-settings")
+        window.click("edit.settings")
         host.renderPng()
         val page = window.boundsOf("settings")
         assertEquals(Rect(0f, 0f, 390f, 800f), page, "the whole screen")
@@ -3056,7 +3090,7 @@ class LauncherTest {
     private fun pickWidget(kind: String) {
         model.startEditing()
         host.renderPng()
-        window.click("open-widgets")
+        window.click("edit.widgets")
         host.renderPng()
         window.click("widget-app-kpui")
         host.renderPng()
@@ -3155,7 +3189,7 @@ class LauncherTest {
         openWith(MemoryStore(), RecordingWidgets())
         model.startEditing()
         host.renderPng()
-        window.click("open-widgets")
+        window.click("edit.widgets")
         host.renderPng()
         assertTrue(window.shows("4 widgets"), "the app, with how many it has")
         assertTrue(runCatching { window.boundsOf("pick-sample-Weather") }.isFailure, "its widgets one tap further")
@@ -3175,7 +3209,7 @@ class LauncherTest {
         host = HeadlessWindow(390, 420, clock = VirtualClock()) { LauncherView(model) }
         model.startEditing()
         host.renderPng()
-        window.click("open-widgets")
+        window.click("edit.widgets")
         host.renderPng()
         window.click("widget-app-kpui")
         host.renderPng()
@@ -3196,7 +3230,7 @@ class LauncherTest {
         model.addPage()
         model.showPage(0)
         host.renderPng()
-        val at = centerOf("all-apps")
+        val at = centerOf("home.apps")
         fingerDown(at.x + 60f, at.y)
         fingerMove(at.x + 20f, at.y)
         fingerMove(at.x - 80f, at.y)
@@ -3316,6 +3350,11 @@ class LauncherTest {
         window.click("hide-sample.calculator")
         host.renderPng()
         assertTrue(window.semantics().toString().contains("Checkbox \"Calculator\" checked"), window.semantics().toString())
+        // Several may be hidden: a drop, whose square corner a circle would not reach.
+        val row = host.boundsOf("hide-sample.calculator")
+        val tick = Rect(row.right - 16f - 22f, row.center.y - 11f, 22f, 22f)
+        val corner = host.coloursIn(Rect(tick.right - 3f, tick.top + 2f, 1f, 1f))
+        assertEquals(setOf(settingsThemes(ThemeMode.Dark).current.palette.accent.drawn), corner.keys, "the tick's corner")
         window.click("hide-sample.browser")
         picture("hidden-apps")
         assertEquals("Browser", model.appsToHide[0].label, "the rows stay where they are under the finger")
@@ -3415,6 +3454,36 @@ class LauncherTest {
         pullEdge(id, "bottom", 1f) { window.back() }
         assertEquals(3, model.widgets.getValue(id).rows)
         assertTrue(model.editing, "back ended the pull only")
+    }
+
+    @Test
+    fun aWideWidgetsHandlesKeepTheBackGestureOff() {
+        openWith(MemoryStore("kpui-launcher 3\ndock sample.phone\nwidgets sample-Weather-1:0:0:2:0:4\npage\n"), RecordingWidgets())
+        // What the system is told: the headless window does not keep it.
+        var kept = emptyList<Rect>()
+        val phone = Window(
+            object : WindowHost by host {
+                override fun setSystemGestureExclusion(areas: List<Rect>) { kept = areas }
+            },
+            LauncherView(model),
+        )
+        fun draw() = phone.draw(390f, 800f, timeNanos = System.nanoTime())
+        draw()
+        assertEquals(emptyList(), kept, "back is the system's everywhere")
+        model.startEditing()
+        draw()
+        // Whole, where they are drawn and where they take a finger, and nothing else of the edges.
+        val handles = listOf("left", "right").map { phone.boundsOf("resize-$it-sample-Weather-1") }.map { box ->
+            val x = maxOf(box.x, 0f)
+            Rect(x, box.y, minOf(box.right, 390f) - x, box.height)
+        }
+        assertEquals(handles, kept)
+        assertTrue(handles[0].x == 0f && handles[1].right == 390f, "they reach to the edges")
+        assertTrue(handles.all { it.height < 200f }, "no more than Android grants an edge")
+        model.stopEditing()
+        draw()
+        assertEquals(emptyList(), kept)
+        phone.dispose()
     }
 
     @Test

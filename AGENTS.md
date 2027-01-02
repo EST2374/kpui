@@ -31,6 +31,7 @@ new contributors.
 | Serve the example apps that run in a browser as a web page: the list of them all, one on its own with `?app=calculator`, Isle with `?app=isle` (`?sample` makes up the weather and the map) | `./gradlew :examples:isle-web:wasmJsBrowserDevelopmentRun` |
 | Its tests in a headless Chrome (every app starts; the notes, the calendar and the contacts keep what is written, and it goes into a backup file and back; the page opens without a network; the stand-ins for Java's classes against the JVM's answers), or in Firefox as `kpui-web`'s | `./gradlew :examples:isle-web:wasmJsBrowserTest` |
 | Component tests (real Skia text) | `./gradlew :kpui-components:desktopTest` |
+| Skins: the reader, the engine and the validator, on a made-up app | `./gradlew :kpui-skin:desktopTest` (`:kpui-skin:linuxX64Test`) |
 | GPU pipelines against Skia (pictures in `kpui-gpu/build/pipelines/`) | `./gradlew :kpui-gpu:desktopTest` |
 | WebGPU backend against the CPU reference (downloads wgpu-native) | `./gradlew :kpui-wgpu:test` |
 | One test class | `./gradlew :kpui-core:desktopTest --tests 'dev.kpui.LayoutTest'` |
@@ -38,13 +39,17 @@ new contributors.
 | Render the site's component demos (`SiteDemos`) to the pictures in `site/components/images/` | `./gradlew :examples:desktop:siteImages` |
 | Render the example apps and the editor to the pictures of the site's start page in `site/images/apps/` | `./gradlew :examples:desktop:appImages` |
 | Film the island at the top of the site's start page into `site/images/island/` (needs ffmpeg, takes about a quarter of an hour; `-Pat=0,5` writes only the frames at those seconds) | `./gradlew :examples:desktop:siteIsland` |
+| Film the gallery, the apps on a phone, the editor, the messenger and the weather for the site's start page into `site/images/films/` (needs ffmpeg with x264 and SVT-AV1, about ten minutes; `-Pfilm=editor` makes one, `-Pat=3,8.5` writes only the frames at those seconds into `examples/desktop/build/site-films/`) | `./gradlew :examples:desktop:siteFilms` |
+| The same of the Linux shell and the phone's shell, with a made-up system and without a screen | `examples/shell/scripts/films.sh` |
+| The same of the web version, in a browser without a window (needs Node.js and Playwright; build the pages first) | `./gradlew :examples:isle-web:wasmJsBrowserDistribution :examples:editor:web:wasmJsBrowserDistribution`, `node examples/isle-web/scripts/film.js examples/desktop/build/site-films/web`, then `./gradlew :examples:desktop:siteFilms -Pfilm=web` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| The calculator in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
-| Run the example chat, music player, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runMusic` / `runLauncher` / `runCalendar` / `runHealth` |
+| The calculator (or the phone, the notes or the launcher, `--app=phone`, `--app=notes`, `--app=launcher`) in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
+| Run the example chat, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runLauncher` / `runCalendar` / `runHealth` |
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |
 | Its tests, without a server, and against real ones (`ServerSignInTest` says which) | `./gradlew :examples:messenger-matrix:desktopTest` / `:examples:messenger-matrix:serverTest` |
+| Serve the messenger as a web page of its own, on a real Matrix server (C14; `?webgl` and `?cpu` as for the gallery), and its tests in a headless Chrome | `./gradlew :examples:messenger-web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:messenger-web:wasmJsBrowserTest` |
 | Run the showcase launcher (an island in 3D, every component moves it) | `./gradlew :examples:desktop:runIsle` |
 | The same as an Android app of its own (package `dev.kpui.examples.isle`) | `./gradlew :examples:isle-android:assembleRelease` |
 | The toolbox: every example app and tool on one page, each opened from there | `./gradlew :examples:desktop:runToolbox` |
@@ -59,6 +64,8 @@ new contributors.
 | The same of the apps that need no JVM (`movedApps` in `examples/apps`), on Kotlin/Native, with what they need of a system | `./gradlew :examples:platform:linuxX64Test :examples:apps:linuxX64Test :examples:apps-native:linuxX64Test` |
 | Run the notes without a JVM (made-up ones, or a folder of Markdown files with `-PrunArgs=--folder=<path>`) | `./gradlew :examples:apps-native:runNotesReleaseExecutableLinuxX64` |
 | Run the weather without a JVM (needs the system's libcurl; made-up weather with `-PrunArgs=--sample`) | `./gradlew :examples:apps-native:runWeatherReleaseExecutableLinuxX64` |
+| Run the calculator or the clock without a JVM (the calculator follows a skin with `-PrunArgs=--skin=<path>`; the clock reads the system's zone files and rings while it runs) | `./gradlew :examples:apps-native:runCalculatorReleaseExecutableLinuxX64` / `runClockReleaseExecutableLinuxX64` |
+| The decimal numbers and time zones the apps count with where there is no JVM, against Java's answers: on the JVM, on Linux and in a headless Chrome | `./gradlew :examples:platform:desktopTest :examples:platform:linuxX64Test :examples:platform:wasmJsBrowserTest` |
 | What the log viewer costs on a log of a million lines (table in `examples/desktop/build/results/logs-bench.md`) | `./gradlew :examples:desktop:logsBench` |
 | Tests of the editor (model on the JVM, views with Skia, pictures in `examples/editor/shared/build/editor/`) | `./gradlew :examples:editor:shared:desktopTest` |
 | Serve the editor as a web page (`?webgl` and `?cpu` as for the gallery, `?repo=github.com/owner/name` opens a public repository), and test its files and the shared model in a headless Chrome | `./gradlew :examples:editor:web:wasmJsBrowserDevelopmentRun`, `./gradlew :examples:editor:web:wasmJsBrowserTest :examples:editor:shared:wasmJsBrowserTest` |
@@ -70,7 +77,7 @@ new contributors.
 | The shell of a phone in a window, with made-up apps (PIN 1234) | `./gradlew :examples:shell:runReleaseExecutableLinuxX64 -PrunArgs=phone-demo` |
 | Tests of the desktop shell (model and views without a desktop; pictures in `examples/shell/build/shell/`) | `./gradlew :examples:shell:linuxX64Test` |
 | Put the editor into the desktop's application menu and into the file manager (Linux: "Open with" for folders and text files, "Open in kpui Editor" in GNOME's Files; `uninstallEditor` takes it out) | `./gradlew :examples:editor:desktop:installEditor` |
-| Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
+| Serve a project to the phone's editor (EM4; prints the token, `adb reverse tcp:7341 tcp:7341` for USB; whoever has the token can run programs here, and `--new-token` replaces it) | `./gradlew :examples:editor:desktop:run --args="--serve path/to/project"` |
 | The apps' Android side on a simulated Android (Robolectric, on the JVM, no emulator; what belongs there and what on a device: `docs/ANDROID-TESTING.md`) | `./gradlew :examples:android-shared:testDebugUnitTest` |
 | Build the Android gallery APK | `./gradlew :examples:android:assembleDebug` |
 | Build the released apps, unsigned (`dev.kpui.launcher`, `calculator`, `clock`, `photos`, `calendar`, `maps`, `notes`; R1 in `docs/UPDATES-ROADMAP.md`) | `./gradlew :examples:released-apps:assembleRelease` |
@@ -110,6 +117,8 @@ kpui-core/         the framework
   commonTest/      LayoutTest, WindowTest (use a fake text system and host), ShapedTextTest
   desktopTest/     SkiaTextTest (text against Skia's paragraphs, in numbers and pixels)
 kpui-components/   Theme/Palette/StyleSheet and the component set (button, slider, ...), package dev.kpui
+kpui-skin/         skins (docs/SKINS.md): an app's contract of named slots, the manifest and its reader, the
+                   engine that draws a screen from it, and the validator; not published yet
 kpui-gpu/          the GPU renderer (M5): batching, glyph atlas, CPU reference, shaders
 kpui-native/       Kotlin/Native on Linux and Windows: text (FreeType, HarfBuzz, ICU; fontconfig or DirectWrite), SDL3 host, WebGPU renderer (M6)
 kpui-web/          the browser (M10): fonts, HarfBuzz shaping, glyphs hinted and drawn in Kotlin as FreeType does,
@@ -120,10 +129,11 @@ benchmarks/        frame-cost scenarios and their runner, JVM and native (see be
 examples/gallery/  shared demo view (KMP)
 examples/apps/     the example apps: home-screen launcher, phone, messages, notes, weather, maps, ... and
                    the tools (KMP; FEEDBACK.md)
-examples/platform/  what the apps need of a system (files, requests, work in the background, the clock), an
-                   interface each and an adapter per system; apps move to it off Java's classes (M11)
+examples/platform/  what the apps need of a system (files, requests, work in the background, the clock,
+                   decimal numbers, time zones), an interface each and an adapter per system; apps move
+                   to it off Java's classes (M11)
 examples/apps-native/  the apps that have moved, as Kotlin/Native programs for Linux
-examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; the only module with the Matrix library
+examples/messenger-matrix/  the chat's `ChatBackend` for a Matrix server; with examples/messenger-web the only module with the Matrix library
 examples/desktop/  JVM app + the `screenshots` task
 examples/android/  plain Android app (no KMP plugin) hosting the gallery and the example apps
 examples/android-shared/  builds the Kotlin and resources in examples/android/src/main as a library,
@@ -147,6 +157,9 @@ examples/web/      the gallery as a web page (Kotlin/Wasm, WebGPU)
 examples/isle-web/ the example apps that run in a browser, each on its own page, and Isle and the
                    launcher with them all (Kotlin/Wasm); it compiles those of examples/apps'
                    sources that its build file lists
+examples/messenger-web/  the messenger as a web page of its own (Kotlin/Wasm): the chat of examples/apps and
+                   the Matrix side of examples/messenger-matrix, compiled once more as examples/isle-web
+                   does it (the list of the apps' sources they share is gradle/web-apps-sources.gradle.kts)
 examples/web-offline/  the service worker with which examples/isle-web and examples/editor/web start
                    without a network, and how a page speaks to it; both compile it from here
 examples/editor/   the code editor of track E: shared/ (model and views, KMP), desktop/ (JVM program),
@@ -157,7 +170,7 @@ docs/              ARCHITECTURE.md, ROADMAP.md,
                    LAUNCHER-ROADMAP.md, SETTINGS-ROADMAP.md, MESSENGER-ROADMAP.md,
                    UPDATES-ROADMAP.md, LOOK.md (the apps' look, rules in DESIGN-STANDARDS.md, the
                    finished fixes in DESIGN-ROADMAP.md),
-                   SKINS.md (skins for the apps as JSON, the calculator first),
+                   SKINS.md (skins for the apps as JSON: format, engine, steps),
                    PERFORMANCE.md, ASSESSMENT.md, ACCESSIBILITY.md, STABILITY.md,
                    RELEASING.md, ANDROID-TESTING.md (which check of the apps' Android side goes
                    where: simulated, emulator, phone), WINDOWS-MACOS.md, GPUI-REFERENCE.md, USER-FEEDBACK.md (where the

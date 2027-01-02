@@ -3,6 +3,8 @@ package dev.kpui.examples.apps.settings
 import dev.kpui.*
 import dev.kpui.examples.apps.AppColor
 import dev.kpui.examples.apps.AppIcons
+import dev.kpui.examples.apps.CARD_EDGE
+import dev.kpui.examples.apps.CARD_GAP
 import dev.kpui.examples.apps.AppLook
 import dev.kpui.examples.apps.AppShape
 import dev.kpui.examples.apps.drop
@@ -27,12 +29,12 @@ internal fun Div.lookPage(
     }
     heading("Shape")
     div {
-        gridCols(3); gap(8.px); mx(16.px); flexNone()
+        gridCols(3); gap(CARD_GAP.px); mx(CARD_EDGE.px); flexNone()
         for (shape in AppShape.entries) shapeTile(shape)
     }
     heading("Colour")
     div {
-        col(); gap(16.px); mx(16.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
+        col(); gap(16.px); mx(CARD_EDGE.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
         div {
             id("color-own"); row(); itemsCenter(); gap(12.px); minH(44.px); cursorPointer()
             onClick { AppLook.choose(null) }
@@ -66,7 +68,7 @@ internal fun Div.lookPage(
     }
     heading("How it looks")
     div {
-        id("look-sample"); col(); gap(14.px); mx(16.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
+        id("look-sample"); col(); gap(14.px); mx(CARD_EDGE.px); p(16.px); flexNone(); drop(20f); bg(palette.surface)
         div {
             row(); gap(10.px)
             button("Save", ButtonVariant.Primary) { id("sample-save") }

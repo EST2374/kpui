@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.messages
 
 import dev.kpui.Subscription
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -148,6 +149,7 @@ class ChatMessages(
                 continue
             }
             val unread = conversation.unread + captured.count { !it.read && !it.own }
+            // A captured message this close to the thread's own time is its latest.
             // The phone's thread moves on with a chat that kpui did not see: then it stays
             // without its last words, as before.
             out += if (last.at + LATER_MILLIS >= conversation.at) {
@@ -260,12 +262,13 @@ class ChatMessages(
         val replied = turn.withLock {
             val chat = chatsOf(thread, known()).firstOrNull { shown[it.key]?.canReply == true } ?: return@withLock false
             if (actions?.reply(chat.key, text) != true) return@withLock false
-            capture.sent(chat.key, text, now())
+            // It is on its way: what cannot be written down of it now is no reason to send it again.
+            afterSending { capture.sent(chat.key, text, now()) }
             if (thread < 0) drafts.remove(thread)
             true
         }
         if (replied) {
-            if (thread >= 0 && inner.draft(thread).isNotEmpty()) inner.saveDraft(thread, "")
+            afterSending { if (thread >= 0 && inner.draft(thread).isNotEmpty()) inner.saveDraft(thread, "") }
             changed()
             return
         }
@@ -276,6 +279,13 @@ class ChatMessages(
             drafts.remove(thread)
             inner.send(inner.conversationWith(to).id, to, text)
         }
+    }
+
+    private inline fun afterSending(work: () -> Unit) = try {
+        work()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
     }
 
     override suspend fun delete(id: String) {
@@ -384,9 +394,6 @@ class ChatMessages(
     private companion object {
         /** How far apart an SMS of the phone's messages and its copy from a notification may lie. */
         const val COPY_WINDOW_MILLIS = 3 * 60_000L
-
-        /** A captured message this close to the thread's own time is its latest. */
-        const val LATER_MILLIS = 60_000L
     }
 }
 

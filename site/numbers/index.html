@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Measurements · kpui</title>
+  <meta name="description" content="What kpui costs: frames, start, memory and downloads, also where it is slower.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/" aria-current="true">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html" aria-current="page">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<h1>Measurements</h1>
+<p class="lead">What kpui costs, where it is faster than what it is compared with, and where it is slower.
+All numbers come from <a href="https://github.com/EST2374/kpui/blob/main/docs/PERFORMANCE.md">PERFORMANCE.md</a>,
+which also says how to measure them yourself.</p>
+
+<h2 id="machine">The machine</h2>
+<p>Unless a table says otherwise: a laptop with an Intel Core Ultra 7 155H and its integrated Arc graphics
+(through Vulkan), Linux 7.4, in its power-saver profile on mains, pinned to the performance cores, with
+OpenJDK 25.0.5 and Kotlin/Native 2.4.20. Measured on 31 December 2026 at commit <code>1ea9898fa</code>.</p>
+<p>Numbers of two days do not compare. Compose's code had not changed since November, and on that evening
+it still took a quarter to a half longer than then. Within one table everything was measured in one
+sitting.</p>
+
+<h2 id="compose">Against Compose Desktop</h2>
+<p>Compose Desktop 1.12.2 and kpui draw the same views, off screen, both with Skia on the CPU.
+Milliseconds a frame; less is better. Each number is the mean of two runs.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>What</th><th>kpui</th><th>Compose</th><th>kpui allocates</th><th>Compose allocates</th></tr></thead>
+  <tbody>
+    <tr><td>Scrolling 10,000 rows that are all in the tree</td><td>4.1–4.7</td><td>252</td><td>1.9 kB</td><td>9.7 kB</td></tr>
+    <tr><td>One of these rows changes</td><td>1.14</td><td>259</td><td>4.4 kB</td><td>8.1 kB</td></tr>
+    <tr><td>Their first frame</td><td>389</td><td>3,708</td><td>99.1 MB</td><td>979 MB</td></tr>
+    <tr><td>Scrolling a list that builds only the rows in view</td><td>1.32</td><td>2.5–2.9</td><td>14 kB</td><td>12 kB</td></tr>
+    <tr><td>One row of that list changes</td><td>0.94</td><td>1.13</td><td>4.4 kB</td><td>8.8 kB</td></tr>
+    <tr><td>First frame of a window with that list</td><td>4.2</td><td>71</td><td>284 kB</td><td>1.07 MB</td></tr>
+    <tr><td>Scrolling a feed with rows of any height</td><td>2.3</td><td>2.6</td><td>12 kB</td><td>8.6 kB</td></tr>
+    <tr><td>Jumping within that feed</td><td>3.6</td><td>18.3</td><td>189 kB</td><td>935 kB</td></tr>
+    <tr><td>Scrolling an editor full of text</td><td>41.2</td><td>43.2</td><td>39 kB</td><td>14 kB</td></tr>
+  </tbody>
+</table>
+</div>
+<p>From the scroll event to the finished picture, the list that builds only the rows in view takes kpui
+1.35 ms and Compose 4.7–5.3 ms.</p>
+<p><strong>Where Compose does better:</strong> in the text-heavy editor the two take the same time, and
+Compose allocates about a third of what kpui does. It also allocates a little less when a list or a feed
+scrolls. And nobody writes 10,000 rows without a lazy list in Compose; that row of the table stands for
+any large tree that is not a list.</p>
+<p><strong>Not measured:</strong> both on the graphics card, in a real window, on Android, and the start of
+a whole Compose application.</p>
+
+<h2 id="renderers">Native and on the JVM</h2>
+<p>kpui alone, milliseconds a frame: the native program draws with WebGPU, the JVM with Skia on the CPU.
+The columns of 11 December are the code of that day (<code>84ced04b6</code>), run on the same evening, so they
+say what the code changed.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>What</th><th>Native, 11 Dec</th><th>Native, 31 Dec</th><th>JVM, 11 Dec</th><th>JVM, 31 Dec</th></tr></thead>
+  <tbody>
+    <tr><td>10,000 rows, first frame</td><td>347</td><td>346</td><td>385</td><td>391</td></tr>
+    <tr><td>10,000 rows, scrolling</td><td>3.85</td><td>4.31</td><td>3.55</td><td>4.12</td></tr>
+    <tr><td>A list of the rows in view, first frame</td><td>1.69</td><td>1.24</td><td>4.05</td><td>4.42</td></tr>
+    <tr><td>A list of the rows in view, scrolling</td><td>0.72</td><td>0.81</td><td>1.22</td><td>1.32</td></tr>
+    <tr><td>One of 10,000 rows changes</td><td>0.93</td><td>0.87</td><td>1.10</td><td>1.17</td></tr>
+    <tr><td>Much text, scrolling</td><td>6.61</td><td>5.92</td><td>40.3</td><td>40.4</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="editor">The editor</h2>
+<p>The <a href="../docs/editor.html">kpui editor</a> with a Kotlin file of 100,000 lines, milliseconds a
+frame, as above.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>What</th><th>Native, 11 Dec</th><th>Native, 31 Dec</th><th>JVM, 11 Dec</th><th>JVM, 31 Dec</th></tr></thead>
+  <tbody>
+    <tr><td>Opening the file</td><td>4.02</td><td>5.98</td><td>10.6</td><td>16.1</td></tr>
+    <tr><td>Scrolling</td><td>1.47</td><td>1.63</td><td>2.85</td><td>3.06</td></tr>
+    <tr><td>Typing a character</td><td>2.70</td><td>3.62</td><td>4.33</td><td>4.74</td></tr>
+    <tr><td>Typing while problems are shown</td><td>3.20</td><td>3.34</td><td>4.12</td><td>7.75</td></tr>
+    <tr><td>Typing with a language server's colours</td><td>3.59</td><td>4.59</td><td>5.08</td><td>8.78</td></tr>
+    <tr><td>Changing the tab</td><td>3.28</td><td>3.89</td><td>4.73</td><td>5.70</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>The editor got slower while it grew.</strong> Opening a file takes half as long again as three weeks
+before, and a typed character a third more in the native program. Typing with problems or a server's colours
+shown nearly doubled on the JVM. What causes it has not been found yet.</p>
+
+<h2 id="start">Start and memory</h2>
+<p>From starting the program to the end of its first frame, warm, the median of seven starts; and the most
+memory it held until then.</p>
+<div class="wide-table">
+<table>
+  <thead><tr><th>Program</th><th>Start, 11 Dec</th><th>Start, 31 Dec</th><th>Memory, 11 Dec</th><th>Memory, 31 Dec</th></tr></thead>
+  <tbody>
+    <tr><td>Gallery, native, WebGPU</td><td>216 ms</td><td>247 ms</td><td>100 MB</td><td>105 MB</td></tr>
+    <tr><td>Gallery, JVM, Skia</td><td>1,299 ms</td><td>1,772 ms</td><td>224 MB</td><td>235 MB</td></tr>
+    <tr><td>Gallery, JVM, WebGPU</td><td>1,628 ms</td><td>2,011 ms</td><td>241 MB</td><td>267 MB</td></tr>
+    <tr><td>Editor with 100,000 lines, native</td><td>235 ms</td><td>296 ms</td><td>117 MB</td><td>143 MB</td></tr>
+    <tr><td>Editor with 100,000 lines, JVM, Skia</td><td>1,569 ms</td><td>1,902 ms</td><td>235 MB</td><td>231 MB</td></tr>
+  </tbody>
+</table>
+</div>
+<p><strong>Everything starts later than three weeks before.</strong> The gallery on the JVM lost the most,
+470 ms: the program that holds it has become the one that starts every example app, with the libraries of
+all of them on its class path. The native programs grew as well: the gallery is 6.2 MB and the editor
+19.2 MB, with its symbols.</p>
+
+<h2 id="web">In the browser</h2>
+<p>What the <a href="../gallery/">web gallery</a> downloads, compressed with gzip, built on
+31 December 2026:</p>
+<table>
+  <thead><tr><th>Part</th><th>9 December</th><th>31 December</th></tr></thead>
+  <tbody>
+    <tr><td>Code</td><td>422 KB</td><td>654 KB</td></tr>
+    <tr><td>Fonts</td><td>1.39 MB</td><td>1.41 MB</td></tr>
+    <tr><td>Together</td><td>1.81 MB</td><td>2.06 MB</td></tr>
+  </tbody>
+</table>
+<p>What one frame of the gallery costs (1100 × 760 at twice the resolution, drawn off screen a hundred at a
+time, WebGPU), measured on 9 December 2026 and not again since; the commit was not written down:</p>
+<table>
+  <thead><tr><th>Native</th><th>Chrome</th><th>Firefox Nightly</th></tr></thead>
+  <tbody><tr><td>0.85–0.90 ms</td><td>0.83–0.84 ms</td><td>1.0–2.2 ms</td></tr></tbody>
+</table>
+<p>A browser with neither WebGPU nor WebGL 2 draws on the CPU, and a frame then takes half a second. That shows
+the gallery, and is too slow to work with. WebGL 2 has not been measured on a graphics card yet.</p>
+
+<h2 id="phone">On a phone</h2>
+<p>A Galaxy S24 Ultra with Android 17 and a screen of 120 Hz, the release build of the same commit, while
+it charged over USB, on 31 December 2026:</p>
+<table>
+  <thead><tr><th>What</th><th>Measured</th></tr></thead>
+  <tbody>
+    <tr><td>An app's screen opens, in the running process</td><td>40–63 ms, the medians of 17 apps</td></tr>
+    <tr><td>Isle, a 3D home screen, starts cold</td><td>537 ms</td></tr>
+    <tr><td>Swiping the launcher's pages</td><td>median 5 ms a frame, 99th percentile 14–15 ms, 1.8 % of frames late</td></tr>
+    <tr><td>Opening and closing the app drawer</td><td>median 6 ms, 99th percentile 15–16 ms, 13 % of frames late</td></tr>
+    <tr><td>Scrolling the settings and the component gallery</td><td>median 7 and 6 ms, under 0.5 % of frames late</td></tr>
+    <tr><td>The weather's moving scene</td><td>24 pictures a second, 24 % of one processor core</td></tr>
+    <tr><td>Isle at rest</td><td>20–25 pictures a second, 27–32 % of one processor core</td></tr>
+    <tr><td>The home screen at rest, for a minute</td><td>50 ms of processor time and 1 frame</td></tr>
+    <tr><td>Memory of the process with all apps</td><td>164–264 MB, by what was open before</td></tr>
+  </tbody>
+</table>
+<p>At 120 Hz a frame has 8.3 ms. The drawer misses that too often. Battery use was not measured, as the
+phone was charging.</p>
+
+<h2 id="yourself">Measure it yourself</h2>
+<pre class="code" data-untested><code class="language-shell">./gradlew :benchmarks:run                              # frames on the JVM
+./gradlew :benchmarks:run :benchmarks:compose:run      # beside Compose Desktop
+./gradlew :benchmarks:runNative                        # the same on Kotlin/Native
+./gradlew :kpui-web:bench                              # the gallery in a Chrome window</code></pre>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+</body>
+</html>
