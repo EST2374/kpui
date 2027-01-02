@@ -1,7 +1,7 @@
 package dev.kpui.examples.apps.calculator
 
 import dev.kpui.Entity
-import java.math.BigDecimal
+import dev.kpui.examples.platform.Decimal
 
 /**
  * A unit a category converts from and to: its [name] as the pills and menus show it, and how a
@@ -155,7 +155,7 @@ class ConverterModel : Entity() {
     private fun written(value: Double): String {
         if (!value.isFinite()) return ""
         // Twelve significant digits, as the display rounds, take a Double's last bits away.
-        val text = Arithmetic.format(BigDecimal(value), digits = 12, group = "")
+        val text = Arithmetic.format(Decimal(value), digits = 12, group = "")
         return text.takeIf { it.toDoubleOrNull() != null } ?: ""
     }
 
