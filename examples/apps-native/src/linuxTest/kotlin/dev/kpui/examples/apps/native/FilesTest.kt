@@ -154,10 +154,10 @@ class FilesTest {
         // A name that is taken is said, not overwritten; one that would lead elsewhere is refused.
         model.makeFolder("Documents", "Taxes")
         window.settle()
-        assertEquals("\"Taxes\" is there already.", model.message)
+        assertEquals("“Taxes” is there already.", model.message)
         model.makeFolder("Documents", "../Elsewhere")
         window.settle()
-        assertEquals("A name cannot contain \"/\".", model.message)
+        assertEquals("A name cannot contain “/”.", model.message)
         assertFalse(disk.exists(at("Elsewhere")))
         model.release()
     }
@@ -283,16 +283,16 @@ class FilesTest {
         assertEquals(listOf("evil", "evil.zip", "letters", "letters (2)", "letters.zip"), disk.list(place.toPath()).map { it.name })
         // What is no zip says so and leaves no folder.
         write("notes.zip", "no zip at all")
-        assertEquals("\"notes.zip\" is no zip file this app can open", assertFailsWith<SaidException> { files.extract("notes.zip") }.message)
+        assertEquals("“notes.zip” is no zip file this app can open", assertFailsWith<SaidException> { files.extract("notes.zip") }.message)
         assertFalse(disk.exists(at("notes")))
         // One that would hold too much is stopped, and what was unpacked of it goes.
         val few = LinuxFiles(place, io = Dispatchers.Unconfined, mostEntries = 2)
-        assertEquals("\"letters.zip\" holds more than 2 files, too many to unpack", assertFailsWith<SaidException> { few.extract("letters.zip") }.message)
+        assertEquals("“letters.zip” holds more than 2 files, too many to unpack", assertFailsWith<SaidException> { few.extract("letters.zip") }.message)
         assertFalse(disk.exists(at("letters (3)")))
         // So is one that would leave the disk too full: here all but nothing is free once it has begun.
         var asked = 0
         val full = LinuxFiles(place, io = Dispatchers.Unconfined, room = { if (asked++ == 0) 10_000_000L else 0L })
-        assertEquals("\"letters.zip\" is too large: unpacked, it would leave too little free space", assertFailsWith<SaidException> { full.extract("letters.zip") }.message)
+        assertEquals("“letters.zip” is too large: unpacked, it would leave too little free space", assertFailsWith<SaidException> { full.extract("letters.zip") }.message)
         assertFalse(disk.exists(at("letters (3)")))
     }
 
@@ -414,7 +414,7 @@ class FilesTest {
     fun aFolderThatCannotBeDeletedIsNotInTheTrashToo() = runBlocking {
         trip()
         val files = refusing { function, path -> function == "atomicMove" || function == "delete" && !inTrash(path) }
-        assertEquals("Could not delete \"Trip\"", assertFailsWith<SaidException> { files.trash("Trip", now) }.message)
+        assertEquals("Could not delete “Trip”", assertFailsWith<SaidException> { files.trash("Trip", now) }.message)
         assertEquals("beach", disk.read(at("Trip/Photos/beach.jpg")) { readUtf8() })
         assertEquals("plan", disk.read(at("Trip/plan.txt")) { readUtf8() })
         assertEquals(emptyList<Path>(), disk.list(at(TRASH_FOLDER)), "no copy and no record is left")
