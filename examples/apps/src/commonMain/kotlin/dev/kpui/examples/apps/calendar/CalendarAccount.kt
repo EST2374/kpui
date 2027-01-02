@@ -28,9 +28,9 @@ interface CalendarAccount {
 
 /**
  * The calendars that others publish at an address on the web, as the calendar's pages need them:
- * a school's timetable, public holidays. They only show. A host that can fetch them hands them
- * over, `SubscribedCalendars` on the JVM's desktop and on Android; without them the pages do not
- * offer to add any.
+ * a school's timetable, public holidays. They only show. A host that has a folder to keep them in
+ * hands them over, [SubscribedCalendars] on the JVM's desktop, on Android and in the program for
+ * Linux; without them, as in a browser, the pages do not offer to add any.
  */
 interface CalendarSubscriptions : CalendarSource {
     /** Whether there is any, without reading them. */
