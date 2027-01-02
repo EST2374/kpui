@@ -34,11 +34,13 @@ class ValueSlot internal constructor(
     val sample: String,
     /** Whether it counts, as the length of a call does: its digits are all as wide then. */
     val isCounting: Boolean,
+    /** Whether it is the title of its page, which a screen reader can go to. */
+    val isHeading: Boolean,
 ) : Slot(id, role, label, isRequired, collapses)
 
 /** A button with one action. */
 open class ActionSlot internal constructor(
-    id: String, role: String, label: String, isRequired: Boolean,
+    id: String, role: String, label: String, isRequired: Boolean, collapses: Boolean,
     /** What is written on it, where it has no [icon]. */
     val sign: String,
     /** SVG path data on a grid of 24 × 24; a skin may draw it anew. */
@@ -58,13 +60,13 @@ open class ActionSlot internal constructor(
      * is added otherwise. No arrangement names it, so none can forget it.
      */
     val insteadOf: String?,
-) : Slot(id, role, label, isRequired)
+) : Slot(id, role, label, isRequired, collapses)
 
 /** A button that is on or off. */
 class ToggleSlot internal constructor(
-    id: String, role: String, label: String, isRequired: Boolean, sign: String, icon: String?,
+    id: String, role: String, label: String, isRequired: Boolean, collapses: Boolean, sign: String, icon: String?,
     word: SlotWord?, isFilled: Boolean, icons: Map<String, String>, insteadOf: String?,
-) : ActionSlot(id, role, label, isRequired, sign, icon, null, null, word, isFilled, icons, insteadOf)
+) : ActionSlot(id, role, label, isRequired, collapses, sign, icon, null, null, word, isFilled, icons, insteadOf)
 
 /**
  * The second thing on a button: its name under the icon, the letters on a dial pad's digit. Where it goes is
@@ -92,6 +94,15 @@ class AreaSlot internal constructor(
      * each of them, in places of its own.
      */
     val covers: List<Slot>,
+    /**
+     * The roles of what the app draws in it, each with the one whose fill is behind it: the words on a card
+     * with the card's. Without one (`null`) it stands on the ground of this part itself.
+     */
+    val inside: Map<String, String?>,
+    /** How many columns a skin may order its content in ([SlotLook.columns]). */
+    val mostColumns: Int,
+    /** Draws what stands for the content in a skin's picture, where the [sample] says too little. */
+    val preview: (Div.(look: SlotLook, scale: Float) -> Unit)?,
 ) : Slot(id, role, label, isRequired, collapses)
 
 /** See [ActionSlot.fixed]. */
@@ -108,6 +119,16 @@ class SkinScreen internal constructor(
     val optional: Set<Slot>,
     /** Whether it is only ever seen on a window wider than high. Its usual arrangement is for that one then. */
     val isWide: Boolean,
+    /**
+     * Whether its content scrolls, so that its usual arrangement holds on a window of any shape: a list, a
+     * page that is written on.
+     */
+    val isFlowing: Boolean,
+    /**
+     * What is still needed of it while the keyboard leaves it next to no height ([SizeRule.Low]), if it is typed on:
+     * the field and what it finds.
+     */
+    val typed: Set<Slot>,
 ) {
     /** What stands where [slot] has its place at times. */
     internal fun insteadOf(slot: Slot): List<Slot> = slots.filter { (it as? ActionSlot)?.insteadOf == slot.id }
@@ -143,7 +164,7 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
     val screens: List<SkinScreen> get() = allScreens.values.toList()
 
     /** The names of the styles slots have. */
-    val roles: Set<String> get() = all.values.flatMapTo(LinkedHashSet()) { listOfNotNull(it.role, (it as? ActionSlot)?.word?.role) } + ownRoles
+    val roles: Set<String> get() = all.values.flatMapTo(LinkedHashSet()) { listOfNotNull(it.role, (it as? ActionSlot)?.word?.role) + (it as? AreaSlot)?.inside?.keys.orEmpty() } + ownRoles
 
     /** Roles of what the app draws itself outside of any slot, which a skin restyles as well. */
     protected open val ownRoles: List<String> get() = emptyList()
@@ -173,32 +194,36 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
 
     /** A line of text the app gives, see [ValueSlot] and [Slot.collapses]. */
     protected fun value(
-        id: String, role: String, label: String, sample: String = "0", required: Boolean = true, collapses: Boolean = false, counting: Boolean = false,
-    ): ValueSlot = slot(ValueSlot(id, role, label, required, collapses, sample, counting))
+        id: String, role: String, label: String, sample: String = "0", required: Boolean = true, collapses: Boolean = false, counting: Boolean = false, heading: Boolean = false,
+    ): ValueSlot = slot(ValueSlot(id, role, label, required, collapses, sample, counting, heading))
 
     /** A button, with a [sign] or an [icon] on it; see [ActionSlot] for the rest. */
     protected fun action(
         id: String, role: String, label: String, sign: String = "", icon: String? = null,
         required: Boolean = true, fixed: FixedColors? = null, apartFrom: String? = null,
         word: SlotWord? = null, filled: Boolean = false, icons: Map<String, String> = emptyMap(), insteadOf: String? = null,
-    ): ActionSlot = slot(ActionSlot(id, role, label, required, sign, icon, fixed, apartFrom, word, filled, icons, insteadOf))
+        collapses: Boolean = false,
+    ): ActionSlot = slot(ActionSlot(id, role, label, required, collapses, sign, icon, fixed, apartFrom, word, filled, icons, insteadOf))
 
     /** A button that is on or off. */
     protected fun toggle(
         id: String, role: String, label: String, sign: String = "", icon: String? = null, required: Boolean = true,
         word: SlotWord? = null, filled: Boolean = false, icons: Map<String, String> = emptyMap(), insteadOf: String? = null,
-    ): ToggleSlot = slot(ToggleSlot(id, role, label, required, sign, icon, word, filled, icons, insteadOf))
+        collapses: Boolean = false,
+    ): ToggleSlot = slot(ToggleSlot(id, role, label, required, collapses, sign, icon, word, filled, icons, insteadOf))
 
     /** A part the app draws itself, see [AreaSlot] and [Slot.collapses]. */
     protected fun area(
         id: String, role: String, label: String, room: Size, sample: String = "", required: Boolean = true, collapses: Boolean = false, clipped: Boolean = true,
-        covers: List<Slot> = emptyList(),
-    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, sample, clipped, covers))
+        covers: List<Slot> = emptyList(), inside: Map<String, String?> = emptyMap(), mostColumns: Int = 1,
+        preview: (Div.(look: SlotLook, scale: Float) -> Unit)? = null,
+    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, sample, clipped, covers, inside, mostColumns, preview))
 
     /** A screen made of [slots]; a slot may be on several. See [SkinScreen] for the rest. */
     protected fun screen(
         id: String, slots: List<Slot>, kept: Float = 0f, optional: Collection<Slot> = emptyList(), wide: Boolean = false,
-    ): SkinScreen = SkinScreen(this, id, slots, kept, optional.toSet(), wide).also {
+        flowing: Boolean = false, typed: Collection<Slot> = emptyList(),
+    ): SkinScreen = SkinScreen(this, id, slots, kept, optional.toSet(), wide, flowing, typed.toSet()).also {
         require(allScreens.put(id, it) == null) { "The screen \"$id\" is there twice" }
     }
 

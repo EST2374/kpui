@@ -81,10 +81,23 @@ data class SlotLook(
     val stroke: Float = 1.8f,
     /** The size of its box, where the skin gives it a fixed one: for a picture that fills it. */
     val room: Size? = null,
+    /** See [SlotStyle.floats]. */
+    val floats: Boolean = false,
+    /**
+     * What lies over the edges of its box: the bars over a [Page], and the phone's status bar. The content scrolls
+     * there, and begins and ends clear of it.
+     */
+    val inset: Edges = Edges.Zero,
+    /** How many columns the skin orders the content in, `null` where it leaves that to the app. */
+    val columns: Int? = null,
 ) {
-    /** This look for a part that the app draws itself on [ground]: with [readable] for a text that could not be read there. */
+    /** This look for a part that the app draws itself on [ground]: with [readable] for a text that could not be read there, or black or white if that one cannot either. */
     fun on(ground: Color, readable: Color): SlotLook =
-        if (contrast(text, fill ?: ground) >= SMALL_TEXT) this else copy(text = readable)
+        if (contrast(text, fill ?: ground) >= SMALL_TEXT) this
+        else copy(text = if (contrast(readable, fill ?: ground) >= SMALL_TEXT) readable else readableOn(fill ?: ground))
+
+    /** This look with [color] behind it, which the user chose and no skin knows of: its text is black or white where it could not be read. */
+    fun filled(color: Color): SlotLook = copy(fill = color).on(color, readableOn(color))
 }
 
 /** A [skin] in light or dark mode: its [theme], for the app's menus and dialogs, and the look of every role. */
@@ -117,7 +130,7 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
             font = style.font?.family ?: theme.metrics.fontFamily, radius = style.radius?.let(skin::size) ?: 0f,
             corners = style.corners ?: theme.metrics.cornerStyle, border = style.border?.let(::color), align = style.align ?: SkinAlign.Center,
             fillOn = style.fillOn?.let(::color), textOn = style.textOn?.let(::color), face = style.face?.takeIf { it != SkinSize.None }?.let(skin::size),
-            word = style.word ?: WordPlace.Under, stroke = style.stroke ?: 1.8f,
+            word = style.word ?: WordPlace.Under, stroke = style.stroke ?: 1.8f, floats = style.floats == true,
         )
     }
 
@@ -132,7 +145,8 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
         val own = look(word.role)
         return when {
             look.face != null -> own.on(ground, theme.palette.text)
-            look.word == WordPlace.Beside -> own.copy(text = look.text)
+            // On a button that is filled; without a fill a style may give the word a colour of its own, beside an icon in the accent.
+            look.word == WordPlace.Beside && (look.fill != null || skin.style(word.role).text == null) -> own.copy(text = look.text)
             else -> own.on(look.fill ?: ground, look.text)
         }
     }

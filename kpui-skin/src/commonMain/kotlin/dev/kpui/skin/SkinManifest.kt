@@ -70,12 +70,14 @@ data class SlotStyle(
     val word: WordPlace? = null,
     /** How thick the lines of an icon are. */
     val stroke: Float? = null,
+    /** Whether it has the fine edge of what lies over a page ([Page]), and not a [border]. */
+    val floats: Boolean? = null,
 ) {
     /** This style, with [under] where it says nothing. */
     internal fun over(under: SlotStyle?): SlotStyle = if (under == null) this else SlotStyle(
         fill ?: under.fill, text ?: under.text, size ?: under.size, weight ?: under.weight, font ?: under.font,
         radius ?: under.radius, corners ?: under.corners, border ?: under.border, align ?: under.align,
-        fillOn ?: under.fillOn, textOn ?: under.textOn, face ?: under.face, word ?: under.word, stroke ?: under.stroke,
+        fillOn ?: under.fillOn, textOn ?: under.textOn, face ?: under.face, word ?: under.word, stroke ?: under.stroke, floats ?: under.floats,
     )
 
     /** This style without its colours. */
@@ -91,7 +93,16 @@ enum class SizeRule(val key: String) {
      * The screen is upright and lower than [SHORT_BELOW], or not much higher while a part that comes and goes
      * takes some of it ([SHORT_WITH_MORE]). A skin without an arrangement for it has its usual one there.
      */
-    Short("short");
+    Short("short"),
+
+    /**
+     * The keyboard leaves the screen less than [LOW_BELOW], as on a phone on its side. Only for a screen that is
+     * typed on ([SkinScreen.typed]), and with no more on it than that needs.
+     */
+    Low("low"),
+
+    /** The screen has the narrow half of a tablet, beside what was opened from it: a list and its note. */
+    Beside("beside");
 
     companion object {
         /** From this height on, without the system's bars, an upright screen is not [Short]. */
@@ -99,6 +110,9 @@ enum class SizeRule(val key: String) {
 
         /** The same while an area that [Slot.collapses] is there. */
         const val SHORT_WITH_MORE = 790f
+
+        /** With less than this left by the keyboard a screen is [Low]. */
+        const val LOW_BELOW = 240f
 
         /** The rule for a screen of this [size], with [more] on it than usual or not. */
         fun of(size: Size, more: Boolean = false): SizeRule? =
@@ -171,7 +185,28 @@ data class Grid(
 data class GridPlace(val slot: String, val column: Int, val row: Int, val columns: Int, val rows: Int)
 
 /** The place of a slot. */
-data class Place(val slot: String, override val weight: Float? = null, override val width: SkinSize? = null, override val height: SkinSize? = null) : Node
+data class Place(
+    val slot: String,
+    override val weight: Float? = null,
+    override val width: SkinSize? = null,
+    override val height: SkinSize? = null,
+    /** How many columns its content is ordered in, where the app lets a skin say so ([AreaSlot.mostColumns]). */
+    val columns: Int? = null,
+) : Node
+
+/**
+ * A part that fills this place and runs on under what lies over it: [top] along its upper edge, [bottom]
+ * along the lower one, each of a fixed height that the content keeps free at its ends. Between what
+ * lies there the content is seen and can be touched. At the top of the screen it goes on behind the
+ * phone's status bar. A line of text in [top] without a ground goes up with the content, as a headline does.
+ */
+data class Page(
+    val slot: String,
+    val top: Node? = null,
+    val bottom: Node? = null,
+    val columns: Int? = null,
+    override val weight: Float? = null,
+) : Node
 
 /** Nothing, as wide or high as its [weight]. */
 data class Space(override val weight: Float) : Node
@@ -249,7 +284,7 @@ private fun SlotStyle.toJson(): Map<String, Any?> = fields(
     "weight" to weight?.let(WEIGHTS::keyOf), "font" to font?.key, "radius" to radius?.toJson(),
     "corners" to corners?.let(CORNERS::keyOf), "border" to border?.toJson(), "align" to align?.let(ALIGNS::keyOf),
     "fillOn" to fillOn?.toJson(), "textOn" to textOn?.toJson(), "face" to face?.toJson(),
-    "word" to word?.let(WORDS::keyOf), "stroke" to stroke,
+    "word" to word?.let(WORDS::keyOf), "stroke" to stroke, "floats" to floats,
 )
 
 private fun pad(pad: List<SkinSize>): Any? = if (pad.size == 1) pad[0].toJson() else pad.map { it.toJson() }.ifEmpty { null }
@@ -259,6 +294,7 @@ private fun Node.measures(): Array<Pair<String, Any?>> = arrayOf("weight" to wei
 private fun Node.toJson(): Map<String, Any?> = when (this) {
     is Box -> fields(direction.key to children.map { it.toJson() }, "gap" to gap?.toJson(), "pad" to pad(pad), "style" to style, *measures())
     is Grid -> fields("grid" to areas, "gap" to gap?.toJson(), "pad" to pad(pad), *measures())
-    is Place -> fields("slot" to slot, *measures())
+    is Place -> fields("slot" to slot, "columns" to columns, *measures())
+    is Page -> fields("page" to slot, "columns" to columns, "top" to top?.toJson(), "bottom" to bottom?.toJson(), "weight" to weight)
     is Space -> fields("space" to weight)
 }

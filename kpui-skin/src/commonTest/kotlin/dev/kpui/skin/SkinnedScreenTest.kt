@@ -37,7 +37,7 @@ class SkinnedScreenTest {
         }.message!!
         assertTrue("call.mute isOnWhen" in message && "call.decline does" in message, message)
         assertFalse("call.accept" in message)
-        assertFailsWith<IllegalArgumentException> { CallContract.incoming.bind { ActionSlot("x", "tool", "X", true, "", null, null, null, null, false, emptyMap(), null) does {} } }
+        assertFailsWith<IllegalArgumentException> { CallContract.incoming.bind { ActionSlot("x", "tool", "X", true, false, "", null, null, null, null, false, emptyMap(), null) does {} } }
     }
 
     @Test

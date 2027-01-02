@@ -134,7 +134,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         radius = fields.size("radius", RADII), corners = fields.choice("corners", CORNERS),
         border = fields.paint("border", none = true), align = fields.choice("align", ALIGNS),
         fillOn = fields.paint("fillOn"), textOn = fields.paint("textOn"), face = fields.face("face"),
-        word = fields.choice("word", WORDS), stroke = fields.number("stroke", STROKES),
+        word = fields.choice("word", WORDS), stroke = fields.number("stroke", STROKES), floats = fields.flag("floats"),
     ).also { fields.finish() }
 
     // ---- arrangements ---------------------------------------------------------------------
@@ -169,7 +169,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
                 val node = node(root, screen, 0)
                 if (out.any { it.whenSize == rule }) arrangement.wrong("when", "there are two for the same size")
                 if (node != null) {
-                    complete(node, screen, arrangement)
+                    complete(node, screen, rule, arrangement)
                     if (rule in sizes) out.add(Arrangement(rule, node, own))
                     else issues.add(SkinIssue(part, arrangement.at("when"), "the app keeps its own arrangement for this size; left out", isError = false))
                 }
@@ -192,7 +192,8 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             return null
         }
         val node: Node? = when (val kind = kinds.single()) {
-            "slot" -> fields.text("slot")?.let { Place(it, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES)) }
+            "slot" -> fields.text("slot")?.let { Place(it, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES), columns(fields, it)) }
+            "page" -> page(fields, screen, depth)
             "space" -> fields.number("space", WEIGHT)?.let { Space(it) }
             "grid" -> grid(fields)
             else -> {
@@ -215,6 +216,22 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         return node
     }
 
+    private fun columns(fields: Fields, slot: String): Int? {
+        val columns = fields.number("columns", 1f..MAX_TRACKS.toFloat())?.toInt() ?: return null
+        val most = (contract.slot(slot) as? AreaSlot)?.mostColumns ?: 1
+        if (columns > most) fields.wrong("columns", if (most == 1) "\"$slot\" has no columns" else "\"$slot\" has at most $most")
+        return columns
+    }
+
+    private fun page(fields: Fields, screen: SkinScreen, depth: Int): Node? {
+        fun over(key: String): Node? = fields.sub(key)?.let { part ->
+            node(part, screen, depth + 1)?.also { if (it.height == null) part.wrong("height", "what lies over a page needs a height") }
+        }
+        val slot = fields.text("page") ?: return null
+        if (contract.slot(slot).let { it != null && it !is AreaSlot }) fields.wrong("page", "\"$slot\" is no part that can scroll")
+        return Page(slot, over("top"), over("bottom"), columns(fields, slot), fields.number("weight", WEIGHT))
+    }
+
     private fun grid(fields: Fields): Node? {
         val rows = fields.list("grid") ?: return null
         if (rows.any { row -> row !is List<*> || row.any { it != null && it !is String } }) {
@@ -234,7 +251,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
     }
 
     /** Every slot once, and none that is not the screen's. */
-    private fun complete(root: Node, screen: SkinScreen, arrangement: Fields) {
+    private fun complete(root: Node, screen: SkinScreen, rule: SizeRule?, arrangement: Fields) {
         val there = root.slots()
         val known = screen.slots.associateBy { it.id }
         fun instead(slot: Slot?): String? = (slot as? ActionSlot)?.insteadOf
@@ -246,7 +263,9 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             else instead(known[id])?.let { arrangement.wrong("root", "\"$id\" comes by itself where \"$it\" is") }
         }
         for ((id, times) in there.groupingBy { it }.eachCount()) if (times > 1) arrangement.wrong("root", "\"$id\" is there $times times")
-        for (slot in screen.slots) if (slot.isRequired && slot !in screen.optional && slot.id !in there && slot.id !in covered && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
+        // Above an open keyboard only what is typed with has to be there.
+        fun isNeeded(slot: Slot) = if (rule == SizeRule.Low) slot in screen.typed else slot.isRequired && slot !in screen.optional
+        for (slot in screen.slots) if (isNeeded(slot) && slot.id !in there && slot.id !in covered && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
     }
 
     /** An object of the manifest: each value read by its type, what is wrong told with its path. */
@@ -284,6 +303,12 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             if (value is String && value.length <= longest && value.none { it.isISOControl() }) return value
             wrong(key, "one line of at most $longest characters is expected")
             return null
+        }
+
+        fun flag(key: String): Boolean? {
+            val value = any(key) ?: return null
+            if (value !is Boolean) wrong(key, "true or false is expected")
+            return value as? Boolean
         }
 
         fun number(key: String, range: ClosedFloatingPointRange<Float>): Float? {
@@ -352,7 +377,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         const val MAX_TRACKS = 10
         const val MAX_NODES = 120
         const val MAX_NODE_DEPTH = 10
-        val NODES = listOf("column", "row", "grid", "slot", "space")
+        val NODES = listOf("column", "row", "grid", "slot", "page", "space")
         val PADS = listOf(1, 2, 4)
 
         // The grid and a little more, for the control points of its curves.
@@ -377,5 +402,6 @@ internal fun Node.slots(): List<String> = when (this) {
     is Box -> children.flatMap { it.slots() }
     is Grid -> areas.flatten().filterNotNull().distinct()
     is Place -> listOf(slot)
+    is Page -> listOf(slot) + top?.slots().orEmpty() + bottom?.slots().orEmpty()
     is Space -> emptyList()
 }

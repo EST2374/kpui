@@ -116,6 +116,10 @@ class SkinValidator(private val contract: SkinContract) {
                     for (each in listOf(slot) + screen.insteadOf(slot)) {
                         val look = worn.look(each)
                         // An app writes smaller text into its parts as well.
+                        for ((role, behind) in (each as? AreaSlot)?.inside.orEmpty()) {
+                            val inner = worn.look(role)
+                            if (inner.fill == null) measure("styles.$role", "text on ${behind?.let { "the fill of \"$it\"" } ?: "what is behind \"$each\""}", inner.text, behind?.let { worn.look(it).fill } ?: look.fill ?: ground, least(inner))
+                        }
                         if (look.fill == null) measure("styles.${each.role}", "text on what is behind \"$each\"", look.text, ground, if (each is AreaSlot) SMALL_TEXT else least(look))
                         val word = (each as? ActionSlot)?.word?.takeIf { look.word != WordPlace.None } ?: continue
                         val written = worn.look(word, look, ground)
@@ -138,6 +142,12 @@ class SkinValidator(private val contract: SkinContract) {
                 val own = style?.let { skin.look(it).fill } ?: ground
                 for (child in children) child.grounds(own, skin, tell)
             }
+            is Page -> {
+                tell(slot, ground)
+                val own = contract.slot(slot)?.let { skin.look(it).fill } ?: ground
+                top?.grounds(own, skin, tell)
+                bottom?.grounds(own, skin, tell)
+            }
             else -> for (slot in slots()) tell(slot, ground)
         }
     }
@@ -146,6 +156,7 @@ class SkinValidator(private val contract: SkinContract) {
 
     private fun usable(skin: ResolvedSkin): List<SkinIssue> = contract.screens.flatMap { screen ->
         if (screen.isWide) return@flatMap measure(skin, screen, null, WIDE, "a small phone on its side")
+        if (screen.isFlowing) return@flatMap flowing(skin, screen)
         val usual = skin.arrangement(screen.id, null)
         // With an arrangement for a short screen the usual one is never on one: neither as it is
         // usually, nor with what comes and goes, which needs a higher one.
@@ -155,6 +166,18 @@ class SkinValidator(private val contract: SkinContract) {
             if (hasShort && screen.slots.any { it.isMore }) measure(skin, screen, null, TALLER, "a phone") else null,
             if (hasShort) measure(skin, screen, SizeRule.Short, UPRIGHT, "a small phone") else null,
             if (skin.arrangement(screen.id, SizeRule.Wide) != null) measure(skin, screen, SizeRule.Wide, WIDE, "a small phone on its side") else null,
+        ).flatten()
+    }
+
+    // One arrangement for every shape of window, and for what the keyboard leaves of it.
+    private fun flowing(skin: ResolvedSkin, screen: SkinScreen): List<SkinIssue> {
+        fun has(rule: SizeRule) = skin.arrangement(screen.id, rule) != null
+        return listOfNotNull(
+            measure(skin, screen, null, UPRIGHT, "a small phone"),
+            measure(skin, screen, null, WIDE, "a small phone on its side"),
+            if (screen.typed.isNotEmpty()) measure(skin, screen, null, TYPED, "what a keyboard leaves of a small phone") else null,
+            if (has(SizeRule.Low)) measure(skin, screen, SizeRule.Low, LOW, "what a keyboard leaves of a phone on its side") else null,
+            if (has(SizeRule.Beside)) measure(skin, screen, SizeRule.Beside, HALF, "the narrow half of a tablet") else null,
         ).flatten()
     }
 
@@ -168,8 +191,17 @@ class SkinValidator(private val contract: SkinContract) {
         val worn = skin.wear(contract.light).within(arrangement)
         val boxes = boxes(screen, worn, rule, size, more)
         val there = arrangement.root.slots().mapNotNull(contract::slot).filter { more || !it.isMore }
+        val pages = arrangement.root.pages()
+        for (page in pages) for (slot in page.floating(worn)) {
+            wrong("\"$slot\" lies over \"${page.slot}\" and has nothing behind it: give it or its box a fill")
+        }
         for (slot in there) {
-            val box = boxes[slot.id] ?: Rect.Zero
+            val box = (boxes[slot.id] ?: Rect.Zero).let { all ->
+                // Of a page, what is free of the bars over it.
+                val page = pages.find { it.slot == slot.id } ?: return@let all
+                fun height(part: Node?) = part?.height?.let(skin::size) ?: 0f
+                Rect(all.x, all.y + height(page.top), all.width, all.height - height(page.top) - height(page.bottom))
+            }
             val look = worn.look(slot, skin.standsIn(screen.id, rule))
             val sizeOfIt = "${box.width.roundToInt()} × ${box.height.roundToInt()}"
             val line = look.size * 1.2f
@@ -193,10 +225,26 @@ class SkinValidator(private val contract: SkinContract) {
         for ((i, slot) in there.withIndex()) for (k in i + 1 until there.size) {
             val one = boxes[slot.id] ?: continue
             val two = boxes[there[k].id] ?: continue
+            if (pages.any { page -> page.slot == slot.id && there[k].id in page.slots() || page.slot == there[k].id && slot.id in page.slots() }) continue
             if (between(one, two) < -ROUNDING) wrong("\"$slot\" and \"${there[k]}\" lie over each other")
         }
         // Ten digits that are too small are one mistake, but the designer wants to know which.
         return if (issues.size <= MOST) issues else issues.take(MOST) + SkinIssue(part, path, "and ${issues.size - MOST} more of this kind")
+    }
+
+    private fun Node.pages(): List<Page> = when (this) {
+        is Box -> children.flatMap { it.pages() }
+        is Page -> listOf(this) + top?.pages().orEmpty() + bottom?.pages().orEmpty()
+        else -> emptyList()
+    }
+
+    /** The slots over this page that its content would pass behind, letter on letter. A line of text goes up with it instead. */
+    private fun Page.floating(skin: WornSkin): List<Slot> {
+        fun Node.bare(): List<Slot> = when (this) {
+            is Box -> if (style?.let { skin.look(it).fill } != null) emptyList() else children.flatMap { it.bare() }
+            else -> slots().mapNotNull(contract::slot).filter { skin.look(it).fill == null }
+        }
+        return top?.bare().orEmpty().filter { it !is ValueSlot } + bottom?.bare().orEmpty()
     }
 
     /** Whether this is a part that comes and goes, for which a screen counts as short earlier. */
@@ -235,7 +283,7 @@ class SkinValidator(private val contract: SkinContract) {
             }
         }
         val window = Window(Nowhere, object : View() {
-            override fun render(): Element = themed(skin.theme) { sizeFull(); col(); skinned(probe, skin, rule) }
+            override fun render(): Element = themed(skin.theme) { sizeFull(); col(); skinned(probe, skin, rule, ground = null, statusBar = 0f) }
         })
         return try {
             window.draw(size.width, size.height)
@@ -259,6 +307,13 @@ class SkinValidator(private val contract: SkinContract) {
         /** The lowest screens that are not [SizeRule.Short]. */
         val TALL = Size(360f, SizeRule.SHORT_BELOW)
         val TALLER = Size(360f, SizeRule.SHORT_WITH_MORE)
+
+        /** What the keyboard leaves of a screen that is typed on, upright and, lower than [SizeRule.LOW_BELOW], on its side. */
+        val TYPED = Size(360f, SizeRule.LOW_BELOW)
+        val LOW = Size(360f, 140f)
+
+        /** The list of a tablet on its side. */
+        val HALF = Size(360f, 480f)
 
         private const val ROUNDING = 1f
         private const val LETTER = 0.6f

@@ -281,5 +281,22 @@ class SkinThemes(val host: SkinHost, private val app: Themes) : Themes(app.light
     override val current: Theme get() = worn.theme
 
     /** [skin] as it would be worn now, for its picture where it is chosen. */
-    fun of(skin: ResolvedSkin): WornSkin = skin.wear(app.current)
+    fun of(skin: ResolvedSkin): WornSkin {
+        val theme = app.current
+        // The same one as long as nothing changed, or the page with the pictures would be out of date at once.
+        if (theme !== picturedIn) {
+            pictured.clear()
+            picturedIn = theme
+        }
+        if (pictured.size > MOST_PICTURED) pictured.clear()
+        return pictured.getOrPut(skin) { skin.wear(theme) }
+    }
+
+    private val pictured = HashMap<ResolvedSkin, WornSkin>()
+    private var picturedIn: Theme? = null
+
+    private companion object {
+        // All there can be, the user's own ones included, and a few that are only looked at.
+        const val MOST_PICTURED = 64
+    }
 }

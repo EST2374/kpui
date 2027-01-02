@@ -96,7 +96,7 @@ class SkinReaderTest {
         assertTrue("[0].root: there is no slot \"call.hold\" on this screen" in fault("""{ "column": [$rest, { "slot": "call.hold" }] }"""))
         assertTrue(fault("""{ "grid": [["call.accept", "call.name"], ["call.name", "call.accept"]] }""").any { "no rectangle" in it })
         assertTrue(fault("""{ "grid": [["call.accept"], ["call.name", null]] }""").any { "different lengths" in it })
-        assertTrue(fault("""{ "column": [$rest, { "slot": "call.accept", "style": "x", "row": [] }] }""").any { "one of column, row, grid, slot, space is expected" in it })
+        assertTrue(fault("""{ "column": [$rest, { "slot": "call.accept", "style": "x", "row": [] }] }""").any { "one of column, row, grid, slot, page, space is expected" in it })
         assertTrue(fault("""{ "column": [$rest, 3, { "slot": "call.accept" }], "style": "glass", "gap": -1 }""").let { found ->
             found.any { it.startsWith("[0].root.column[4]") } && found.any { "no style \"glass\"" in it } && found.any { it.startsWith("[0].root.gap") }
         })
