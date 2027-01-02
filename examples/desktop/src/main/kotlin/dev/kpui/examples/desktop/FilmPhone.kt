@@ -174,7 +174,7 @@ internal fun phoneFilm(): SiteFilm {
         wait(0.6f)
         for (key in listOf("1", "2", "×", "3", "7")) tapText(key)
         wait(0.3f)
-        tapId("skin")
+        tapId("tools.look")
         wait(0.5f)
         tapText("Pocket")
         wait(0.5f)
