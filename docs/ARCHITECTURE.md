@@ -383,6 +383,14 @@ of keys from the root: the value given to `id(...)`, or the element's index amon
 with every `View` contributing itself as a key. Positional ids are enough for static layouts;
 items of a list that can reorder should get an explicit `id`.
 
+`movableId(...)` is for an element that changes its container, as the parts of a screen do when
+another arrangement of it is chosen: its id counts from the view around it and leaves out the
+containers between, so its state, the focus and the state of everything in it go along. Such an
+`ElementId` still knows its `parent`, which keys and focus go outwards by; two equal ones can
+therefore have different elements around them (`ElementId.isPlacedAs`). A cached view inside a
+moved element renders again, since its elements hold the old way outwards, and a state holds the
+id it was asked for with last, not the one it was made with.
+
 ## Virtualised lists
 
 Two elements build only the rows in view. `uniformList` takes one row height, so the rows in
@@ -2370,6 +2378,29 @@ What `surface` knows about the look behind the system bars (dark or light, the w
 goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
+
+### Skins
+
+`kpui-skin` lets a file decide how an app's screen looks and is arranged, while the app runs
+(`docs/SKINS.md`). Four parts, each of which knows only the one before it:
+
+- **The contract** (`SkinContract`): the names of what an app shows, its slots, and its own look as a
+  manifest. An app writes one as an object.
+- **The manifest** (`SkinManifest`, `SkinReader`): data classes and the JSON they are read from, with
+  kotlinx.serialization. Reading is where types, names and ranges are checked; a part that is wrong is
+  left out with an issue, and what is left out is the app's own (`ResolvedSkin`).
+- **The engine** (`skinned`): turns an arrangement into the usual elements, each slot connected to the
+  app by `bind`. A slot has a `movableId`, so with another arrangement it is the same element in
+  another box and keeps its `ElementState`. `SkinHost` holds the choice in a `state` of its own, and
+  `SkinThemes` makes it a theme, so a switch is one assignment and an ordinary new render. A `Page` is the
+  components' `underTop` with its bars at either end and where the skin has them: the engine adds up their
+  heights and hands them to the part that scrolls (`SlotLook.inset`). A part that is ordered by numbers, as the
+  launcher's pages are, has to know its box before anything is laid out: `Rooms` works the boxes out of the
+  arrangement (`SlotLook.box`, `BoundScreen.boxOf`), and `WallpaperTest` compares them with the real layout.
+- **The validator** (`SkinValidator`) uses the engine itself: it lays the screen out in a `Window` whose
+  host shows nothing and asks it for the boxes of the slots. So what was measured is what is drawn, however
+  an arrangement is nested. Its text system knows no fonts, or a skin would pass on one machine and fail
+  on the next.
 
 ### Behind the system's bars
 

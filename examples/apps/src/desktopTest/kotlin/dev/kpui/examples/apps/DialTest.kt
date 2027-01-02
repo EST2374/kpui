@@ -69,7 +69,7 @@ class DialTest {
     }
 
     private fun HeadlessWindow.type(keys: String) {
-        for (key in keys) click("key-$key")
+        for (key in keys) click("dial.key.$key")
     }
 
     private fun HeadlessWindow.hold(key: Any, millis: Long) {
@@ -137,7 +137,7 @@ class DialTest {
         assertTrue(window.shows("Anna Berg"))
         window.type("23")
         assertTrue(window.shows("0151 23"))
-        window.click("dial-backspace")
+        window.click("dial.backspace")
         assertEquals("01512", model.dial.typed)
         // A tap on the suggestion takes its whole number.
         window.clickText("Anna Berg")
@@ -148,14 +148,14 @@ class DialTest {
     @Test
     fun holdingZeroTypesPlusAndHoldingBackspaceClears() {
         val (window, model) = open()
-        window.hold("key-0", 100)
+        window.hold("dial.key.0", 100)
         assertEquals("0", model.dial.typed, "a short press is a 0")
-        window.hold("key-0", 700)
+        window.hold("dial.key.0", 700)
         assertEquals("0+", model.dial.typed)
         window.type("49")
-        window.hold("dial-backspace", 100)
+        window.hold("dial.backspace", 100)
         assertEquals("0+4", model.dial.typed)
-        window.hold("dial-backspace", 700)
+        window.hold("dial.backspace", 700)
         assertEquals("", model.dial.typed)
     }
 
@@ -163,7 +163,7 @@ class DialTest {
     fun theFirstCallAsksForCallPhoneAndARefusalStillCalls() {
         val (window, model) = open()
         window.type("01701234")
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(listOf(PlacedCall("01701234", mayCall = true)), line.calls)
         assertEquals(1, window.callAsks().size)
@@ -171,11 +171,11 @@ class DialTest {
         // Refused: the platform's dialer places it.
         callPhone = PermissionState.DeniedForGood
         window.type("0301")
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(PlacedCall("0301", mayCall = false), line.calls.last())
         // Nothing typed: the call button brings back the last number.
-        window.click("dial-call")
+        window.click("dial.call")
         assertEquals("0301", model.dial.typed)
         assertEquals(2, line.calls.size)
     }
@@ -185,7 +185,7 @@ class DialTest {
         val (window, _) = open()
         callPhone = PermissionState.DeniedForGood
         window.type("112")
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(listOf(PlacedCall("112", mayCall = false)), line.calls)
         assertEquals(emptyList(), window.callAsks())
@@ -197,7 +197,7 @@ class DialTest {
         window.type("0151")
         assertFalse(window.shows("Anna Berg"))
         assertFalse(window.shows("Your contacts and calls"))
-        window.click("dial-call")
+        window.click("dial.call")
         window.advance(0)
         assertEquals(listOf(PlacedCall("0151", mayCall = true)), line.calls)
         window.click("tab-contacts")

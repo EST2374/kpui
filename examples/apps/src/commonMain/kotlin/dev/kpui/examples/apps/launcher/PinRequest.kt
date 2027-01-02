@@ -79,8 +79,8 @@ class PinRequestView(
 internal fun ParentElement.dialogButton(key: String, label: String, primary: Boolean, action: () -> Unit) = div {
     id(key)
     px(18.px); py(10.px); roundedFull(); cursorPointer()
-    bg(if (primary) LauncherColors.Accent else Color.White.withAlpha(0.12f))
+    bg(if (primary) LauncherColors.Accent else LauncherColors.OnSheet.withAlpha(0.12f))
     active { opacity(0.6f) }
     onClick { action() }
-    text(label) { size(15.px); weight(FontWeight.Medium); color(if (primary) Color.Black else Color.White) }
+    text(label) { size(15.px); weight(FontWeight.Medium); color(if (primary) LauncherColors.OnAccent else LauncherColors.OnSheet) }
 }

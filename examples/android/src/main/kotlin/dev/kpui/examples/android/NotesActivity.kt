@@ -30,6 +30,7 @@ import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesSync
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.notesSkins
 import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.FileNotFoundException
@@ -56,7 +57,7 @@ class NotesActivity : Activity() {
         )
     }
 
-    private val model by lazy {
+    internal val model by lazy {
         NotesModel(
             storeIn(File(filesDir, "notes")),
             Kpui.settings("notes"),
@@ -129,9 +130,11 @@ class NotesActivity : Activity() {
         NotesSync(model, phoneBackend(this), FileSyncStore(File(filesDir, "notes-sync.json")))
     }
 
+    internal val skins by lazy { notesSkins(Kpui.settings("notes")) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { NotesView(model, sync = sync) }
+        view = setKpuiContent { NotesView(model, sync = sync, skins = skins) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
         model.start()
@@ -146,6 +149,8 @@ class NotesActivity : Activity() {
     }
 
     private fun receive(intent: Intent, again: Boolean = false) {
+        // A skin (docs/SKINS.md) and no note: shown to the user, who adds it or not.
+        if (intent.action == Intent.ACTION_VIEW || intent.type == "application/json") return offerSkin(intent, skins, again)
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         model.receive(
             intent.getStringExtra(Intent.EXTRA_SUBJECT),
@@ -166,6 +171,7 @@ class NotesActivity : Activity() {
 
     override fun onDestroy() {
         sync.release()
+        skins.release()
         model.release()
         super.onDestroy()
     }

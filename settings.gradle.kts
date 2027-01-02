@@ -45,6 +45,8 @@ rootProject.name = "kpui"
 
 include(":kpui-core")
 include(":kpui-components")
+// Skins: an app's look and arrangement as data, and the engine that draws it (docs/SKINS.md).
+include(":kpui-skin")
 include(":kpui-gpu")
 include(":kpui-native")
 include(":kpui-web")
