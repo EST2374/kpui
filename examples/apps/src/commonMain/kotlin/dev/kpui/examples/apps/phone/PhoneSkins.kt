@@ -551,5 +551,6 @@ private const val BOARD = """{
 /** The manifests that come with the phone; the tests check that each is clean. */
 internal val phoneManifests: List<String> = listOf(PAPER, HANDSET, BOARD)
 
-/** The phone's skins and the one chosen, kept in [settings]: the same one for the dial pad and the call page. */
-fun phoneSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(PhoneContract, phoneManifests, settings, ::reasonOf)
+/** The phone's skins and the one chosen, kept in [settings]: the same one for the dial pad and the call page. Those of the user that have pictures are kept in [files]; without it they cannot be added. */
+fun phoneSkins(settings: SettingsStore = SettingsStore.inMemory(), files: SkinFiles? = null): SkinHost =
+    SkinHost(PhoneContract, phoneManifests, settings, files, ::reasonOf)

@@ -8,7 +8,7 @@ extra["webAppSources"] = listOf(
     "*.kt", "isle/**", "launcher/**", "calculator/**", "weather/**",
     "toolbox/**", "camera/**", "pdf/**", "clock/**", "notes/**", "logs/**", "calendar/**", "files/**", "gallery/**", "viewer/**",
     "db/**", "chat/**", "phone/**", "contacts/**", "messages/**", "settings/**",
-    "maps/**", "health/**", "steps/**", "installer/**", "links/**",
+    "maps/**", "health/**", "steps/**", "installer/**", "links/**", "skins/**",
 )
 
 // Of these apps, what keeps contacts, calendars and notes in step with a server, contacts with a phone's, chats in a file,

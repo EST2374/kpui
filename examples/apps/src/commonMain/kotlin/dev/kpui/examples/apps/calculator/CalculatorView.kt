@@ -389,7 +389,7 @@ class CalculatorView(
     private fun ParentElement.chip(label: String, chosen: Boolean, block: Div.() -> Unit) = div {
         val look = look("chip")
         row(); center(); flexNone(); cursorPointer(); role(Role.RadioButton); label(label); checked(chosen)
-        corners(look.radius.px, look.corners); (if (chosen) look.fillOn ?: look.fill else look.fill)?.let { bg(it) }
+        corners(look.radius.px, look.corners); bg(look); if (chosen) look.fillOn?.let { bg(it); bgImage(null) }
         active { opacity(0.7f) }
         text(label) { size(look.size.px); weight(look.weight); color(if (chosen) look.textOn ?: look.text else look.text); maxLines(1) }
         block()
@@ -491,7 +491,7 @@ class CalculatorView(
         id(slot.id); flex1(); minW(0.px); row(); center(); cursorPointer(); role(Role.Button); label(spoken)
         if (isOn != null) checked(isOn)
         corners(look.radius.px, look.corners)
-        (if (isOn == true) look.fillOn ?: look.fill else look.fill)?.let { bg(it) }
+        bg(look); if (isOn == true) look.fillOn?.let { bg(it); bgImage(null) }
         active { opacity(0.6f) }
         onClick { onTap() }
         text(sign) { size(look.size.px); weight(look.weight); color(if (isOn == true) look.textOn ?: look.text else look.text); maxLines(1) }

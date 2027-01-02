@@ -22,7 +22,8 @@ data class SkinIssue(val part: SkinPart, val path: String, val message: String, 
     override fun toString(): String = (if (isError) "error" else "note") + " at " + path.ifEmpty { "the manifest" } + ": " + message
 }
 
-private val ID = Regex("[a-z0-9]+([.-][a-z0-9]+)*")
+/** What the id of a skin is made of: it is the name of its file as well ([SkinFiles]). */
+internal val SKIN_ID = Regex("[a-z0-9]+([.-][a-z0-9]+)*")
 private val NAME = Regex("[A-Za-z][A-Za-z0-9]{0,39}")
 private val THEME_COLORS = ThemeColor.entries.mapTo(HashSet()) { it.key }
 private val WALLPAPER_COLORS = WallpaperColor.entries.mapTo(HashSet()) { it.key }
@@ -30,9 +31,12 @@ private val WALLPAPER_COLORS = WallpaperColor.entries.mapTo(HashSet()) { it.key 
 /**
  * Reads a manifest against a [contract]: types, names and ranges. What is wrong is told to
  * [issues] and left out. [own] is the app's own look, `null` while that one is read itself.
- * Whether what is left can be read and used is [SkinValidator]'s to say.
+ * Whether what is left can be read and used is [SkinValidator]'s to say. [pictures] are the names of
+ * those that came with it, `null` while nobody knows, and then none of them is missed.
  */
-internal class SkinReader(private val contract: SkinContract, private val own: SkinManifest?, private val issues: MutableList<SkinIssue>) {
+internal class SkinReader(
+    private val contract: SkinContract, private val own: SkinManifest?, private val issues: MutableList<SkinIssue>, private val pictures: Set<String>? = null,
+) {
     private var tokens = Tokens()
     private var styles: Set<String> = emptySet()
     private val used = HashSet<String>()
@@ -58,7 +62,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         val made = top.number("contract", 1f..9999f) ?: return refuse("contract", "the version of the app's contract is missing")
         if (made.toInt() > contract.version) return newer("contract")
         val id = top.text("id") ?: return refuse("id", "missing")
-        if (!ID.matches(id) || own != null && id == SkinManifest.DEFAULT) return refuse("id", "small letters, digits, dots and hyphens, and not \"${SkinManifest.DEFAULT}\"")
+        if (!SKIN_ID.matches(id) || own != null && id == SkinManifest.DEFAULT) return refuse("id", "small letters, digits, dots and hyphens, and not \"${SkinManifest.DEFAULT}\"")
         val name = top.text("name")?.ifBlank { null } ?: return refuse("name", "missing")
 
         val author = top.text("author").orEmpty()
@@ -112,11 +116,13 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
 
     private fun icon(icons: Fields, slot: String): String? {
         val data = icons.text(slot, MAX_ICON) ?: return null
+        val isPicture = SkinPackage.isPicture(data)
         val there = contract.slots.filterIsInstance<ActionSlot>().filter { it.icon != null }.flatMap { owner -> listOf(owner.id) + owner.icons.keys.map { "${owner.id}.$it" } }
         if (slot !in there) {
             icons.wrong(slot, "no slot of this name has an icon; there are ${there.joinToString()}")
             return null
         }
+        if (isPicture) return data.takeIf { icons.has(slot, it) }
         // Read here once, so that a path nobody can draw never reaches a frame, nor one that
         // leaves its button and paints over the app.
         val isDrawn = try {
@@ -125,11 +131,18 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         } catch (e: Exception) {
             false
         }
-        if (!isDrawn) icons.wrong(slot, "no SVG path data on a grid of 24 × 24")
+        if (!isDrawn) icons.wrong(slot, "no SVG path data on a grid of 24 × 24, and no picture")
         return data.takeIf { isDrawn }
     }
 
     private fun style(fields: Fields): SlotStyle = SlotStyle(
+        image = fields.image()?.takeIf {
+            // What is seen until the picture is there, and wherever it is not.
+            val fill = fields.any("fill")
+            val isSolid = fill != null && fill != SkinPaint.None.name && "alpha" !in fields
+            if (!isSolid) fields.wrong("image", "a picture needs a solid fill below it, in the same style")
+            isSolid
+        },
         fill = fields.paint("fill", none = true), text = fields.paint("text"),
         size = fields.size("size", TEXT), weight = fields.choice("weight", WEIGHTS), font = fields.choice("font", FONTS),
         radius = fields.size("radius", RADII), corners = fields.choice("corners", CORNERS),
@@ -197,6 +210,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             "slot" -> fields.text("slot")?.let { Place(it, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES), columns(fields, it)) }
             "page" -> page(fields, screen, depth)
             "space" -> fields.number("space", WEIGHT)?.let { Space(it) }
+            "image" -> fields.image()?.let { Picture(it, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES)) }
             "grid" -> grid(fields)
             else -> {
                 val children = fields.list(kind).orEmpty()
@@ -207,7 +221,12 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
                     if (kind == "row") Direction.Row else Direction.Column,
                     children.mapIndexedNotNull { at, child ->
                         val path = "${fields.at(kind)}[$at]"
-                        if (child is Map<*, *>) node(Fields(child, path, fields.part), screen, depth + 1)
+                        if (child is Map<*, *>) node(Fields(child, path, fields.part), screen, depth + 1)?.also {
+                            // Its own size would be that of the file: nobody means that.
+                            if (it is Picture && it.weight == null && (if (kind == "row") it.width else it.height) == null) {
+                                issues.add(SkinIssue(fields.part, path, "a picture needs a weight or a ${if (kind == "row") "width" else "height"} here"))
+                            }
+                        }
                         else null.also { issues.add(SkinIssue(fields.part, path, "an object is expected")) }
                     },
                     fields.size("gap", GAPS), fields.pad("pad"), style, fields.number("weight", WEIGHT), fields.size("width", MEASURES), fields.size("height", MEASURES),
@@ -307,6 +326,19 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             return null
         }
 
+        /** The `image` of a style or a part, with the `fit` beside it. */
+        fun image(): SkinImage? {
+            val fit = choice("fit", FITS)
+            val name = text("image") ?: return null.also { if (fit != null && "image" !in this) wrong("fit", "there is no image that it is for") }
+            if (!SkinPackage.isPicture(name)) return null.also { wrong("image", "the name of a picture, as \"wood.png\", is expected") }
+            return SkinImage(name, fit ?: ObjectFit.Cover).takeIf { has("image", name) }
+        }
+
+        /** Whether a picture of this [name] came with the skin. */
+        fun has(key: String, name: String): Boolean = (pictures == null || name in pictures).also {
+            if (!it) wrong(key, if (pictures.isNullOrEmpty()) "a skin with pictures is a ZIP file that has them in a folder assets" else "there is no picture \"$name\"; there are ${pictures.joinToString()}")
+        }
+
         fun flag(key: String): Boolean? {
             val value = any(key) ?: return null
             if (value !is Boolean) wrong(key, "true or false is expected")
@@ -389,7 +421,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         const val MAX_TRACKS = 10
         const val MAX_NODES = 120
         const val MAX_NODE_DEPTH = 10
-        val NODES = listOf("column", "row", "grid", "slot", "page", "space")
+        val NODES = listOf("column", "row", "grid", "slot", "page", "image", "space")
         val PADS = listOf(1, 2, 4)
 
         // The grid and a little more, for the control points of its curves.
@@ -416,5 +448,5 @@ internal fun Node.slots(): List<String> = when (this) {
     is Grid -> areas.flatten().filterNotNull().distinct()
     is Place -> listOf(slot)
     is Page -> listOf(slot) + top?.slots().orEmpty() + bottom?.slots().orEmpty()
-    is Space -> emptyList()
+    is Picture, is Space -> emptyList()
 }

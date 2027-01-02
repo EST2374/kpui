@@ -43,7 +43,7 @@ new contributors.
 | The same of the web version, in a browser without a window (needs Node.js and Playwright; build the pages first) | `./gradlew :examples:isle-web:wasmJsBrowserDistribution :examples:editor:web:wasmJsBrowserDistribution`, `node examples/isle-web/scripts/film.js examples/desktop/build/site-films/web`, then `./gradlew :examples:desktop:siteFilms -Pfilm=web` |
 | Run the desktop gallery (opens a window) | `./gradlew :examples:desktop:run` |
 | The same, drawn with WebGPU (Linux, Windows) | `KPUI_RENDERER=gpu ./gradlew :examples:desktop:run` |
-| The calculator (or the phone, the notes or the launcher, `--app=phone`, `--app=notes`, `--app=launcher`) in a skin that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
+| The calculator (or the phone, the notes or the launcher, `--app=phone`, `--app=notes`, `--app=launcher`) in a skin, a manifest with its pictures in `assets/` beside it or a ZIP file, that is followed while it is edited, with what is wrong with it (`docs/SKINS.md`) | `./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/skin.json"` |
 | Run the example chat, launcher, calendar or health app | `./gradlew :examples:desktop:runChat` / `runLauncher` / `runCalendar` / `runHealth` |
 | The messenger on a real Matrix server instead of its samples (C2 to C5) | `./gradlew :examples:desktop:run --args="--app=chat --matrix"` |
 | The same on a phone with the development APK (no icon starts it) | `adb shell am start -n dev.kpui.examples.gallery/dev.kpui.examples.android.ServerChatActivity` |

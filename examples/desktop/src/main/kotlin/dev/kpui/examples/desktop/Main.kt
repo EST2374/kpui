@@ -166,7 +166,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
         }
         "calculator" -> run {
             val model = CalculatorModel(Kpui.settings("calculator"))
-            val skins = calculatorSkins(Kpui.settings("calculator"))
+            val skins = calculatorSkins(Kpui.settings("calculator"), skinFolder("calculator"))
             skins.followFile(args)
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
                 skins.release()
@@ -224,7 +224,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val sync = folder?.let {
                 dev.kpui.examples.apps.notes.NotesSync(model, backend(), dev.kpui.backend.FileSyncStore(File(it, ".kpui-sync.json")))
             }
-            val skins = dev.kpui.examples.apps.notes.notesSkins(Kpui.settings("notes"))
+            val skins = dev.kpui.examples.apps.notes.notesSkins(Kpui.settings("notes"), skinFolder("notes"))
             skins.followFile(args)
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync, skins = skins) }.also { model.start() }.whenClosed {
                 skins.release()
@@ -369,7 +369,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
                 // Windows has no such shell, and so no commands.
                 commandRunner = if (File("/bin/sh").canExecute()) ShellRunner("/bin/sh", File(System.getProperty("user.home"))) else null,
             )
-            val skins = dev.kpui.examples.apps.launcher.launcherSkins(Kpui.settings("launcher"))
+            val skins = dev.kpui.examples.apps.launcher.launcherSkins(Kpui.settings("launcher"), skinFolder("launcher"))
             skins.followFile(args)
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model, skins = skins) }.also { model.startClock() }.whenClosed {
                 model.release()
@@ -475,7 +475,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             lateinit var model: dev.kpui.examples.apps.phone.PhoneModel
             val line = dev.kpui.examples.apps.phone.MadeUpCalls(dates, log) { model.contacts.contacts }
             model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, line = line, callLog = log, dates = dates, settings = Kpui.settings("phone"))
-            val skins = dev.kpui.examples.apps.phone.phoneSkins(Kpui.settings("phone"))
+            val skins = dev.kpui.examples.apps.phone.phoneSkins(Kpui.settings("phone"), skinFolder("phone"))
             skins.followFile(args)
             window(title = "Phone", width = 420, height = 820) {
                 dev.kpui.examples.apps.phone.PhoneWithCalls(dev.kpui.examples.apps.phone.PhoneView(model, skins = skins), line)
@@ -600,10 +600,16 @@ internal object MadeUpPhone : PlatformAsker {
     override suspend fun openSettings() {}
 }
 
-/** `--skin=my-skin.json` shows a designer's manifest and follows it as it is saved (docs/SKINS.md). */
+/** Where the skins of [app] that have pictures are kept, beside its settings. */
+private fun skinFolder(app: String) =
+    dev.kpui.examples.apps.skins.SkinFolder(dev.kpui.examples.platform.JavaFolder(File(DesktopStorage.configFolder("kpui-examples"), "skins/$app")))
+
+/** `--skin=my-skin.json` shows a designer's skin, a manifest or a ZIP file, and follows it as it is saved (docs/SKINS.md). */
 private fun SkinHost.followFile(args: Array<String>) {
     val path = args.firstOrNull { it.startsWith("--skin=") }?.substringAfter('=') ?: return
-    follow(read = { withContext(Dispatchers.IO) { runCatching { File(path).readText() }.getOrNull() } }) { check ->
+    val file = File(path).absoluteFile
+    val skin = dev.kpui.examples.apps.skins.DesignedSkin(dev.kpui.examples.platform.JavaFolder(file.parentFile), file.name)
+    follow(skin::read) { check ->
         println(if (check.isClean) "$path: ${check.skin.name} is fine" else "$path:")
         check.issues.forEach { println("  $it") }
     }

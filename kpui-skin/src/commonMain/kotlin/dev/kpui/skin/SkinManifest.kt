@@ -35,7 +35,7 @@ data class Tokens(
     val light: Map<String, Color> = emptyMap(),
     val dark: Map<String, Color> = emptyMap(),
     val sizes: Map<String, Float> = emptyMap(),
-    /** SVG path data on a grid of 24 × 24, by the slot whose icon it is. */
+    /** SVG path data on a grid of 24 × 24, or the name of a picture of the skin's, by the slot whose icon it is. */
     val icons: Map<String, String> = emptyMap(),
     /** The corners and the font of everything that says nothing else, the app's menus and dialogs too. */
     val corners: CornerStyle? = null,
@@ -63,6 +63,9 @@ enum class WallpaperColor(val key: String) {
 /** Which side the content of a slot keeps to. */
 enum class SkinAlign { Start, Center, End }
 
+/** A picture on a ground: the [name] of its file in the skin, and how it fills what is there. */
+data class SkinImage(val name: String, val fit: ObjectFit = ObjectFit.Cover)
+
 /** Where the word of a button goes ([SlotWord]). */
 enum class WordPlace { Under, Beside, None }
 
@@ -89,18 +92,20 @@ data class SlotStyle(
     val floats: Boolean? = null,
     /** How much the [fill] covers, for an app that lies on the wallpaper. */
     val alpha: SkinAlpha? = null,
+    /** A picture on the [fill], which is seen where it is clear, until it is loaded, and where it is missing. */
+    val image: SkinImage? = null,
 ) {
     /** This style, with [under] where it says nothing. */
     internal fun over(under: SlotStyle?): SlotStyle = if (under == null) this else SlotStyle(
         fill ?: under.fill, text ?: under.text, size ?: under.size, weight ?: under.weight, font ?: under.font,
         radius ?: under.radius, corners ?: under.corners, border ?: under.border, align ?: under.align,
         fillOn ?: under.fillOn, textOn ?: under.textOn, face ?: under.face, word ?: under.word, stroke ?: under.stroke, floats ?: under.floats,
-        // A fill of its own is as solid as it says itself.
-        alpha ?: under.alpha.takeIf { fill == null },
+        // A fill of its own is as solid as it says itself, and has the picture that it says itself.
+        alpha ?: under.alpha.takeIf { fill == null }, image ?: under.image.takeIf { fill == null },
     )
 
     /** This style without its colours. */
-    internal fun colorless(): SlotStyle = copy(fill = null, text = null, border = null, fillOn = null, textOn = null)
+    internal fun colorless(): SlotStyle = copy(fill = null, text = null, border = null, fillOn = null, textOn = null, image = null)
 }
 
 /** When an arrangement applies; without a rule it applies whenever no other does. */
@@ -227,12 +232,21 @@ data class Page(
     override val weight: Float? = null,
 ) : Node
 
+/** A picture that is there to be seen only: nobody can click it, and a screen reader passes over it. */
+data class Picture(
+    val image: SkinImage,
+    override val weight: Float? = null,
+    override val width: SkinSize? = null,
+    override val height: SkinSize? = null,
+) : Node
+
 /** Nothing, as wide or high as its [weight]. */
 data class Space(override val weight: Float) : Node
 
 /**
  * A skin as its file says it, a manifest: colours, styles and arrangements for one [app]. Data
- * only: there is no code in it, no address and no path. `docs/SKINS.md` has it for designers.
+ * only: there is no code in it and no address, and a picture is called by its name among those that
+ * came with it ([SkinPackage]). `docs/SKINS.md` has it for designers.
  */
 data class SkinManifest(
     val app: String,
@@ -249,6 +263,16 @@ data class SkinManifest(
     /** By screen. One that is missing is the app's own, in this skin's colours. */
     val screens: Map<String, List<Arrangement>> = emptyMap(),
 ) {
+    /** The names of all pictures it shows. */
+    val pictures: Set<String> get() = LinkedHashSet<String>().apply {
+        tokens.icons.values.filterTo(this, SkinPackage::isPicture)
+        styles.values.mapNotNullTo(this) { it.image?.name }
+        for (one in screens.values.flatten()) {
+            one.styles.values.mapNotNullTo(this) { it.image?.name }
+            addAll(one.root.pictures())
+        }
+    }
+
     /** The manifest as JSON; reading it gives the same skin. */
     fun write(): String = SkinJson.write(toJson())
 
@@ -268,6 +292,7 @@ internal val CORNERS: Map<String, CornerStyle> = CornerStyle.entries.associateBy
 internal val ALIGNS: Map<String, SkinAlign> = SkinAlign.entries.associateBy { it.name.lowercase() }
 internal val WORDS: Map<String, WordPlace> = WordPlace.entries.associateBy { it.name.lowercase() }
 internal val FONTS: Map<String, SkinFont> = SkinFont.entries.associateBy { it.key }
+internal val FITS: Map<String, ObjectFit> = mapOf("cover" to ObjectFit.Cover, "contain" to ObjectFit.Contain, "stretch" to ObjectFit.Fill)
 internal val WEIGHTS: Map<String, FontWeight> =
     mapOf("light" to FontWeight.Light, "normal" to FontWeight.Normal, "medium" to FontWeight.Medium, "semibold" to FontWeight.SemiBold, "bold" to FontWeight.Bold)
 
@@ -305,7 +330,11 @@ private fun SlotStyle.toJson(): Map<String, Any?> = fields(
     "fillOn" to fillOn?.toJson(), "textOn" to textOn?.toJson(), "face" to face?.toJson(),
     "word" to word?.let(WORDS::keyOf), "stroke" to stroke, "floats" to floats,
     "alpha" to alpha?.let { if (it.onLight == it.onDark) it.onDark else listOf(it.onDark, it.onLight) },
+    "image" to image?.name, "fit" to image?.fitKey(),
 )
+
+// The usual one is not written.
+private fun SkinImage.fitKey(): String? = if (fit == ObjectFit.Cover) null else FITS.keyOf(fit)
 
 private fun pad(pad: List<SkinSize>): Any? = if (pad.size == 1) pad[0].toJson() else pad.map { it.toJson() }.ifEmpty { null }
 
@@ -316,5 +345,13 @@ private fun Node.toJson(): Map<String, Any?> = when (this) {
     is Grid -> fields("grid" to areas, "gap" to gap?.toJson(), "pad" to pad(pad), *measures())
     is Place -> fields("slot" to slot, "columns" to columns, *measures())
     is Page -> fields("page" to slot, "columns" to columns, "top" to top?.toJson(), "bottom" to bottom?.toJson(), "weight" to weight)
+    is Picture -> fields("image" to image.name, "fit" to image.fitKey(), *measures())
     is Space -> fields("space" to weight)
+}
+
+private fun Node.pictures(): List<String> = when (this) {
+    is Picture -> listOf(image.name)
+    is Box -> children.flatMap { it.pictures() }
+    is Page -> top?.pictures().orEmpty() + bottom?.pictures().orEmpty()
+    else -> emptyList()
 }

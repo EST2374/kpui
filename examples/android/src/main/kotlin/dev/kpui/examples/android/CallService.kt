@@ -50,7 +50,7 @@ object PhoneCalls {
     val model: CallModel by lazy { CallModel(AndroidDates(appContext)) }
 
     /** How the phone looks: one choice for the dial pad and the call screen (docs/SKINS.md). */
-    val skins: SkinHost by lazy { phoneSkins(Kpui.settings(CallScreener.STORE)) }
+    val skins: SkinHost by lazy { phoneSkins(Kpui.settings(CallScreener.STORE), skinFolder(appContext, "phone")) }
 
     internal lateinit var appContext: Context
     internal var service: KpuiInCallService? = null

@@ -15,8 +15,10 @@ apps are on it: the calculator, the phone, the notes and the launcher (`examples
 
 ![The launcher's own look and its skins Paper, Rail and Mono: the home screen above, all apps below](images/launcher-skins.png)
 
-A skin is a JSON file. There is no code in it, no address and no file name, so a skin from a
-stranger can look bad at worst, and the validator keeps it from being unusable.
+![The sample Workbench, a calculator skin with pictures: the calculator, the same on a small phone, its scientific keys, and the question whether to add it](images/calculator-skin-pictures.png)
+
+A skin is a JSON file, or a ZIP file with that and its pictures. There is no code in it and no address,
+so a skin from a stranger can look bad at worst, and the validator keeps it from being unusable.
 
 This is not `AppLook` (`docs/LOOK.md`): that is one shape and one colour of the user's for all apps.
 A skin belongs to one app and brings a whole look. The app's own look follows `AppLook` as
@@ -137,7 +139,7 @@ app's own arrangement; with it, **stage 2**.
 | --- | --- |
 | `colors` | `#rrggbb` without transparency. `window`, `surface`, `text`, `textMuted`, `accent`, `onAccent` and `danger` are the theme's and colour the app's menus and dialogs too; any other name is the skin's own. What is left out of the seven, and pressed surfaces, borders and the like, is worked out. With one of `light` and `dark` only, it holds in both modes |
 | `sizes` | Numbers of pixels by name |
-| `icons` | SVG path data on a grid of 24 × 24, by the slot whose icon it is |
+| `icons` | SVG path data on a grid of 24 × 24, by the slot whose icon it is, or the name of a picture ("With pictures" below) |
 | `corners` | `round`, `drop`, `pill`, `square`, `leaf` |
 | `font` | `sans`, `serif`, `mono` |
 
@@ -184,7 +186,7 @@ skin without them gets the app's there. An arrangement may have `styles` of its 
 fields. They go over the skin's and hold in that arrangement only: smaller signs where there are
 more keys.
 
-An arrangement is made of six things:
+An arrangement is made of seven things:
 
 | Part | What it is |
 | --- | --- |
@@ -192,6 +194,7 @@ An arrangement is made of six things:
 | `{ "grid": [[...], ...] }` | Cells of the same size. A name in neighbouring cells is one slot over all of them, `null` an empty cell; may have `gap` and `pad` |
 | `{ "slot": "..." }` | The place of a slot. Each is there once |
 | `{ "page": "...", "top": {...}, "bottom": {...} }` | The place of an area that scrolls, and boxes that lie over its upper and its lower end |
+| `{ "image": "screw.png", "width": 18, "height": 18 }` | A picture to look at ("With pictures" below) |
 | `{ "space": 1 }` | Nothing, with a weight |
 
 A `weight` is a part's share of the room along its box; without one it takes what it needs. `pad` is
@@ -205,6 +208,41 @@ around it, since words pass below. A line of text in `top` without one goes up w
 wants fixed bars does without `page`: a column with the bar, the area with a `weight`, and the next bar.
 
 An area whose content may stand in columns has them from `"columns": 2` beside its `slot` or `page`.
+
+### With pictures
+
+A skin with pictures is a ZIP file:
+
+```
+manifest.json
+assets/walnut.jpg
+assets/ivory.png
+```
+
+The manifest calls a picture by its name without the folder, `"walnut.jpg"`: letters, digits, dots, hyphens and
+underscores, and `.png`, `.jpg`, `.jpeg` or `.webp` at the end. An archive of a folder with all that in it is as
+good. There are three places for one:
+
+- **Behind something.** A style has `"image"` beside its `fill`, and `"fit"` if it is not to `cover` the box:
+  `contain` shows all of it, `stretch` pulls it to the size of the box. The picture lies on the `fill`, inside
+  the border and the corners. The `fill` has to be a solid colour in the same style, for it is what is seen
+  where the picture is clear, until it is loaded, and if it is ever lost. A style that says another `fill` and no
+  `image` is without the picture of the one it goes over, and so is a toggle that is on with a `fillOn`.
+- **By itself**, as a part of an arrangement: `{ "image": "screw.png", "width": 18, "height": 18 }`, with a `fit`
+  as above. It takes a `weight` or its size along its box. Nothing can be done with
+  it, and a screen reader does not name it.
+- **As an icon**, under `icons`. Only its shape counts, what is opaque in it: the colour is that of the text, as
+  with any other icon, so that it is as easy to see. It needs clear parts around it.
+
+A home screen with a picture for `home` has a wallpaper of the skin's own.
+
+**The limits**: 4 MB for the file and 8 MB once it is unpacked; 24 pictures of at most 2048 × 2048, and 8 million
+pixels in all of them together, since an unpacked pixel takes four bytes whatever the file is like. Pictures that
+move, SVG files and fonts are not taken.
+
+[`docs/skins/workbench`](skins/workbench) is a sample for the calculator with all of the first two kinds. It is
+zipped with `cd docs/skins/workbench && zip -r ../workbench.zip .`, and its pictures were drawn for it by a
+program, so that anybody may use them.
 
 ### What the calculator has
 
@@ -357,16 +395,23 @@ every faulty part left to the app's own look, and the issues, each with its path
 | Found | What falls back |
 | --- | --- |
 | No JSON, another app, a newer contract or format, more than 64 KB | Everything |
-| A wrong type, an unknown role (or style of an arrangement) or icon, a number out of its range | That value |
+| A ZIP file that is damaged or larger than allowed, without a `manifest.json`, with a name that leads out of it, or made to unpack to more than it says | Everything |
+| A wrong type, an unknown role (or style of an arrangement) or icon, a number out of its range, a picture that is not in the file | That value |
+| A picture that is none, is larger than allowed or cannot be read | That picture; the `fill` is there |
 | Contrast under 4.5:1 (3:1 from 24 px on), of every text with what is behind it where it lies, in both modes | All colours and styles: a mix of two palettes is nobody's design |
 | A required slot missing, one unknown or there twice, one that is no rectangle in a grid | The arrangement of that screen |
 | On a phone of 360 × 640, upright and on its side where there is an arrangement for that, with everything there that comes and goes, and at 700 and 790 pixels of height where there is a short arrangement: a button under 44 × 44 or smaller than its sign, an area without the room it needs, slots over each other or off the screen, two that have to be apart | The arrangement of that screen; where it is the app's own, the styles |
 | The same for a screen that scrolls, upright, on its side, and on the 360 × 240 that a keyboard leaves if it is typed on: also a button over a page with nothing behind it | The same |
-| An unknown field | Nothing; it is a note for the designer |
+| An unknown field, a file that is no picture, a picture that nothing shows | Nothing; it is a note for the designer |
 
 The sizes are measured on a real layout: kpui lays the screen out, out of sight, with the same engine
 that the app uses. Text is measured by a rule of thumb and not with a font, so that a skin passes or
 fails on every system alike.
+
+A text on a picture is read against all of it, since nobody knows where it will lie on another phone: each of 12 × 12
+parts of the picture counts with a lighter and a darker colour, as far apart as its pixels are. So fine stripes of
+black and white are black and white, and not a grey that any text could be read on. The `fill` below counts too.
+A busy picture belongs behind a box with a plain one.
 
 What is left is checked once more, so a skin that comes out can be used. There are two ways to
 use the result: a skin that is **offered to others** has to be clean (`isClean`), a skin that is
@@ -387,15 +432,17 @@ For a designer the file is followed while it is edited, and what is wrong is pri
 ./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/my-skin.json"
 ```
 
-(`--app=phone`, `--app=notes` or `--app=launcher` for one of theirs.)
+(`--app=phone`, `--app=notes` or `--app=launcher` for one of theirs.) The pictures are taken from a folder `assets`
+beside the manifest, so the folder can be worked in as it is, and a `.zip` can be given too.
 
 A file caught halfway through saving is no skin, and the last good one stays.
 
 ## A skin from a file
 
-"From a file" on the page with the skins asks for a manifest. On the desktop and in the browser one can
+"From a file" on the page with the skins asks for a manifest or a ZIP file. On the desktop and in the browser one can
 be dropped onto each of the apps too. On Android all of them are offered ("Skin for kpui
-Calculator") where another app opens or shares a JSON file. All of them lead to the same question:
+Calculator") where another app opens or shares a JSON file, and where one shares a ZIP file. They are not offered
+for opening one: every archive on the phone would ask about skins. All of them lead to the same question:
 
 - **A clean skin** is shown in small with its name and author, and "Add" keeps it and wears it. With the
   `id` of a skin the user has already it takes that one's place, and the page says which version goes
@@ -408,7 +455,10 @@ Calculator") where another app opens or shares a JSON file. All of them lead to 
 The manifest is kept in the app's settings (`skin-files`), not in a folder: it is a few kilobytes, and
 the settings are there on every platform. It is the whole manifest, with what this version does not
 know, and it is checked again whenever the app starts, which takes a few milliseconds. Of those that
-are not worn that waits until the page opens. Up to 24 fit. A user's own skin can be removed on the same
+are not worn that waits until the page opens. The file of a skin with pictures is kept whole as well, as
+`<id>.zip` in a folder of the app's (`SkinFiles`, `SkinFolder`): in a browser that is in the page's own storage, and in its
+backup. It is unpacked and checked anew when the skin is first drawn, which takes a moment in the background; until
+then, and if the file is gone, the skin is there in its colours. Up to 24 skins fit. A user's own skin can be removed on the same
 page, with "Undo" until the page closes.
 
 ## An app gets skins
@@ -469,8 +519,11 @@ Each step is a branch of its own and leaves the app working.
 - [x] **SK6 A skin from a file.** Pick, drop or open a file, see its issues, keep it. Only clean ones are
   taken; a skin can be removed again. On a real phone it was picked in the calculator, the notes and the launcher,
   and opened from Samsung's "My Files" with the calculator; the simulated Android has the rest (`SkinFileTest`).
-- [ ] **SK9 Pictures and fonts.** A skin as a ZIP with a list of its files. Needs limits for the size
-  of a picture once unpacked and a decision about fonts, whose readers are a target for attacks.
+- [x] **SK9 Pictures.** A skin as a ZIP file with pictures behind its boxes and keys, among them, and as
+  icons. *New there:* a text is measured on the pixels of what is behind it, and a picture is measured before it
+  is decoded. *Done when* files made to do harm are refused with a reason on every platform alike, and a skin with
+  pictures is worn again after the next start of each app. **Fonts stay out**: a reader of font files is a target for
+  attacks, and a skin that brings one would hand it to a stranger's file. The three families are what there is.
 - [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the
   validator's answers under it.
 

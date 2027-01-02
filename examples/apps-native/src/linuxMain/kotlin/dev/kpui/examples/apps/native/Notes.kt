@@ -21,7 +21,7 @@ fun notes(args: Array<String>) {
     val store = folder?.let { FolderNoteStore(PosixFolder(it)) }
     val model = if (store != null) NotesModel(store, Kpui.settings("notes"), ClockDates(), LinuxNotes)
     else NotesModel(platform = LinuxNotes)
-    val skins = notesSkins(Kpui.settings("notes"))
+    val skins = notesSkins(Kpui.settings("notes"), skinFolder("notes"))
     application {
         window(title = "Notes", width = 420, height = 780) { NotesView(model, skins = skins) }.onClosed = {
             skins.release()

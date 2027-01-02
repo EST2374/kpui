@@ -8,6 +8,8 @@ class ResolvedSkin internal constructor(
     val manifest: SkinManifest,
     /** The screens its designer arranged, those included whose arrangement turned out to be faulty. */
     internal val meant: Set<String> = manifest.screens.keys,
+    /** The pictures that came with it, by name. Empty while they are not loaded yet. */
+    internal val pictures: Map<String, SkinPicture> = emptyMap(),
 ) {
     val id: String get() = manifest.id
     val name: String get() = manifest.name
@@ -26,8 +28,12 @@ class ResolvedSkin internal constructor(
     internal fun icon(slot: ActionSlot, name: String? = null): String? {
         val other = name?.let { slot.icons[it] }
         val key = if (other == null) slot.id else "${slot.id}.$name"
-        return manifest.tokens.icons[key] ?: own.tokens.icons[key] ?: other ?: slot.icon
+        return manifest.tokens.icons[key]?.takeIf { !SkinPackage.isPicture(it) } ?: own.tokens.icons[key] ?: other ?: slot.icon
     }
+
+    /** The picture that is the icon on [slot], or the one of its others that [name]s, if the skin has one for it. */
+    internal fun iconPicture(slot: ActionSlot, name: String? = null): SkinPicture? =
+        manifest.tokens.icons[if (name == null || name !in slot.icons) slot.id else "${slot.id}.$name"]?.let { pictures[it] }
 
     /** The app's own colours, for the styles that it names them in. */
     internal fun ownColors(isDark: Boolean): Map<String, Color> = own.tokens.let { if (isDark) it.dark else it.light }
@@ -98,6 +104,9 @@ data class SlotLook(
      * where the app did not say how much room the screen has ([skinned]).
      */
     val box: Rect? = null,
+    /** What lies on the [fill], filling it as [fit] says. Without a [fill] of this look there is none. */
+    val picture: SkinPicture? = null,
+    val fit: ObjectFit = ObjectFit.Cover,
 ) {
     /** This look for a part that the app draws itself on [ground]: with [readable] for a text that could not be read there, or black or white if that one cannot either. */
     fun on(ground: Color, readable: Color): SlotLook {
@@ -107,7 +116,12 @@ data class SlotLook(
     }
 
     /** This look with [color] behind it, which the user chose and no skin knows of: its text is black or white where it could not be read. */
-    fun filled(color: Color): SlotLook = copy(fill = color).on(color, readableOn(color))
+    fun filled(color: Color): SlotLook = copy(fill = color, picture = null).on(color, readableOn(color))
+}
+
+/** Fills a box as [look] says: with its fill and the picture on it. A look without a fill leaves the box as it is. */
+fun <S : Styled> S.bg(look: SlotLook): S = apply {
+    if (look.fill != null) { bg(look.fill); bgImage(look.picture?.image, look.fit) }
 }
 
 /** A [skin] in light or dark mode: its [theme], for the app's menus and dialogs, and the look of every role. */
@@ -157,10 +171,11 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
             corners = style.corners ?: theme.metrics.cornerStyle, border = style.border?.let(::color), align = style.align ?: SkinAlign.Center,
             fillOn = style.fillOn?.let(::color), textOn = style.textOn?.let(::color), face = style.face?.takeIf { it != SkinSize.None }?.let(skin::size),
             word = style.word ?: WordPlace.Under, stroke = style.stroke ?: 1.8f, floats = style.floats == true,
+            picture = style.image?.let { skin.pictures[it.name] }, fit = style.image?.fit ?: ObjectFit.Cover,
         )
     }
 
-    /** The icon on [slot], the skin's own if it has one. */
+    /** The icon on [slot] as SVG path data, the skin's own if it has drawn one. */
     fun icon(slot: ActionSlot): String? = skin.icon(slot)
 
     /**
@@ -181,7 +196,7 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
     internal fun look(slot: Slot): SlotLook {
         val look = look(slot.role)
         val fixed = (slot as? ActionSlot)?.fixed ?: return look
-        return look.copy(fill = fixed.fill, text = fixed.text, border = null)
+        return look.copy(fill = fixed.fill, text = fixed.text, border = null, picture = null)
     }
 
     // The app's own look in the same mode, for its arrangements.

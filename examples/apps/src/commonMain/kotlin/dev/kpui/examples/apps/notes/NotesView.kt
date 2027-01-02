@@ -148,7 +148,7 @@ class NotesView(
                 includeComposition(); id("note-search"); corners(look.radius.px, look.corners); textSize(look.size.px)
                 // With a ground and no edge of the skin's it may lie over the notes, and has the edge of what does.
                 if (look.border != null || look.fill == null) { bg(Color.Transparent); border(0.px, Color.Transparent) }
-                else { bg(look.fill!!); floatingEdge() }
+                else { bg(look); floatingEdge() }
             }) { model.query = it }
         }
     }
@@ -218,7 +218,7 @@ class NotesView(
         val card = lookOf("card").onTint(tint)
         val words = lookOf("cardText").let { if (tint != null) it.onTint(tint) else it }
         id("note-${note.name}"); col(); gap(6.px); flex1(); minW(0.px); p(14.px); cursorPointer()
-        corners(card.radius.px, card.corners); card.fill?.let { bg(it) }; card.border?.let { border(1.5.px, it) }
+        corners(card.radius.px, card.corners); bg(card); card.border?.let { border(1.5.px, it) }
         // Beside the list, the open note's card says that it is the one.
         if (sideBySide()) border(2.px, if (model.nav.top == NotesScreen.Open(note.name)) palette.accent else card.border ?: Color.Transparent)
         active { opacity(0.7f) }

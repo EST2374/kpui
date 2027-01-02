@@ -534,10 +534,10 @@ class LauncherView(
     private fun wallpaperColor(): Color = if (model.wallpaperTone == WallpaperTone.Light) LightGround else LauncherColors.Night
 
     /** What the skin has between the wallpaper and the home screen or the drawer ([role]), if anything. */
-    private fun fillOf(role: String): Color? = look.worn.over(wallpaperColor()).look(role).fill
+    private fun groundOf(role: String): SlotLook = look.worn.over(wallpaperColor()).look(role)
 
     /** The home screen's ground where the skin covers the wallpaper, which nothing has to go by then. */
-    private fun homeGround(): Color? = fillOf("home")?.takeIf { it.alpha > 0x80 }?.let { over(it, wallpaperColor()) }
+    private fun homeGround(): Color? = groundOf("home").fill?.takeIf { it.alpha > 0x80 }?.let { over(it, wallpaperColor()) }
 
     private fun over(fill: Color, ground: Color): Color = ground.mix(fill.withAlpha(1f), fill.alpha / 255f)
 
@@ -549,19 +549,26 @@ class LauncherView(
      */
     val darkSigns: Boolean get() = when {
         model.settingsOpen || look.worn.skin.isDefault -> model.darkSigns
-        model.drawerOpen -> isLight(fillOf("drawer")?.let { over(it, wallpaperColor()) } ?: wallpaperColor())
+        model.drawerOpen -> isLight(groundOf("drawer").fill?.let { over(it, wallpaperColor()) } ?: wallpaperColor())
         else -> homeGround()?.let(::isLight) ?: model.darkSigns
     }
 
     /** Whether those signs need a shade under them ([LauncherModel.signsNeedShade]): on the bare wallpaper only. */
     val signsNeedShade: Boolean get() = model.signsNeedShade && homeGround() == null
 
+    /** The ground of [look], of which [there] is to be seen: a picture fades as a layer, a colour alone by its alpha, which is cheaper. */
+    private fun StyleScope.ground(look: SlotLook, there: Float) {
+        val fill = look.fill ?: return
+        if (look.picture == null) bg(fill.withAlpha(fill.alpha / 255f * there)) else { bg(look); opacity(there) }
+    }
+
     /** The skin's ground over the wallpaper, bars included; it gives way to the drawer's. */
     private fun ParentElement.homeShade() {
-        val fill = fillOf("home") ?: return
+        val look = groundOf("home")
+        if (look.fill == null) return
         div {
             id("home-shade"); absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
-            animateDrawer { t -> bg(fill.withAlpha(fill.alpha / 255f * (1f - t))) }
+            animateDrawer { t -> ground(look, 1f - t) }
         }
     }
 
@@ -787,7 +794,7 @@ class LauncherView(
         }
         // Light text gets a soft dark shadow, as on Android's launchers, so that it reads on a
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
-        if (model.wallpaperTone != WallpaperTone.Light && fillOf("home") == null) textShadow(LabelShadow)
+        if (model.wallpaperTone != WallpaperTone.Light && groundOf("home").fill == null) textShadow(LabelShadow)
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (model.editing) model.stopEditing() }
         // An element that takes clicks is read as one button, everything inside it merged into
@@ -1650,10 +1657,8 @@ class LauncherView(
         absolute(); left(0.px); right(0.px); top(0.px); bottom(0.px)
         if (!shown) hidden()
         // The launcher's own look lets only the user's own wallpaper through, not the one it stands in with.
-        val fill = if (systemWallpaper || !look.worn.skin.isDefault) fillOf("drawer") else LauncherColors.Night
-        animateDrawer { t ->
-            fill?.let { bg(it.withAlpha(it.alpha / 255f * t)) }
-        }
+        val look = groundOf("drawer").let { if (systemWallpaper || !look.worn.skin.isDefault) it else it.filled(LauncherColors.Night) }
+        animateDrawer { t -> ground(look, t) }
     }
 
     /**
@@ -2293,7 +2298,7 @@ class LauncherView(
         val gap = side.value * 0.06f
         val mini = Px((side.value - 2f * inset - gap) / 2f)
         size(side); flexNone(); col(); gap(gap.px); p(inset.px)
-        iconCorners(side); lookOf("folder").let { look -> look.fill?.let { bg(it) }; look.border?.let { border(1.5.px, it) } }
+        iconCorners(side); lookOf("folder").let { look -> bg(look); look.border?.let { border(1.5.px, it) } }
         for (row in 0 until 2) div {
             row(); gap(gap.px)
             for (column in 0 until 2) {
@@ -2336,7 +2341,7 @@ class LauncherView(
             id("folder-panel")
             // On a phone on its side, or above the keyboard, it is as high as there is room.
             col(); gap(16.px); p(20.px); w(Fraction(1f)); maxW(380.px); minH(0.px)
-            corners(panel.radius.px, panel.corners); bg(panel.fill ?: LauncherColors.Notice); panel.border?.let { border(1.5.px, it) }
+            corners(panel.radius.px, panel.corners); bg(LauncherColors.Notice); bg(panel); panel.border?.let { border(1.5.px, it) }
             shadow(Color.Black.withAlpha(0.5f), 24.px)
             animate(if (open) 1f else 0f, millis, easing, from = 0f) { t -> top(((1f - t) * 24f).px) }
             // A tap on the panel, between its apps, leaves it open.
@@ -2421,12 +2426,12 @@ class LauncherView(
         if (model.settings.badgeStyle == BadgeStyle.Dot) {
             // Only that there is something, as Pixel's launcher shows it; the label still says how much.
             absolute(); top((-2).px); right((-2).px); size(12.px); roundedFull()
-            look.fill?.let { bg(it) }; border(1.5.px, Color.Black.withAlpha(0.25f))
+            bg(look); border(1.5.px, Color.Black.withAlpha(0.25f))
             return@div
         }
         absolute(); top((-5).px); right((-7).px); minW(20.px); h(20.px); px(5.px); roundedFull()
         row(); itemsCenter(); justifyCenter()
-        look.fill?.let { bg(it) }; border(1.5.px, Color.Black.withAlpha(0.25f))
+        bg(look); border(1.5.px, Color.Black.withAlpha(0.25f))
         text(if (count > 99) "99+" else count.toString()) { written(look) }
     }
 

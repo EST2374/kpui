@@ -15,6 +15,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import platform.posix.mkdir
 
 /** The calculator as a program for Linux has it: its views drawn without Skia, its numbers counted without Java. */
@@ -63,14 +64,19 @@ class CalculatorTest {
     fun aSkinIsReadFromItsFile() = kpuiTest {
         val place = "/tmp/kpui-skin-${Random.nextLong().toULong()}"
         val folder = PosixFolder(place)
-        assertNull(textOf("$place/none.json"))
+        assertNull(runBlocking { designedSkin("$place/none.json").read() })
         folder.write("pocket.json", "{ \"format\": 1 }".encodeToByteArray())
-        assertEquals("{ \"format\": 1 }", textOf("$place/pocket.json"))
+        folder.write("assets/wood.png", byteArrayOf(1, 2, 3))
+        folder.write("assets/notes.txt", byteArrayOf(4))
+        val skin = runBlocking { designedSkin("$place/pocket.json").read() }!!
+        assertEquals("{ \"format\": 1 }", skin.manifest)
+        assertEquals(setOf("wood.png"), skin.files.keys)
         // A manifest that is none is told of, and the skin before stays.
         val skins = calculatorSkins(SettingsStore.inMemory())
-        val check = skins.tryOut(textOf("$place/pocket.json")!!)
+        val check = runBlocking { skins.tryOut(skin) }
         assertTrue(check.isRefused && check.skin.isDefault, check.issues.toString())
         skins.release()
+        for (file in listOf("assets/wood.png", "assets/notes.txt", "assets")) folder.delete(file)
         folder.delete("pocket.json")
         folder.delete("")
     }

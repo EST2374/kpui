@@ -1664,6 +1664,24 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
     skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("tools.look") }
     // One that somebody sent as a file: before it is added, among the others, and with a fault.
+    // The sample with pictures of docs/skins, dropped onto the calculator as the ZIP file it is given to others as.
+    fun workbench(name: String, mode: ThemeMode, width: Int = 390, height: Int = 800, scientific: Boolean = false, offered: Boolean = false) {
+        val skins = dev.kpui.examples.apps.calculator.calculatorSkins(files = MemorySkins())
+        val model = dev.kpui.examples.apps.calculator.CalculatorModel()
+        for (key in listOf("1", "2", "5", "0", "×", "1", "5", "%")) model.press(key)
+        model.scientific = scientific
+        shot(name, width, height, mode, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English, skins) }) { window ->
+            window.dropFiles("display.primary", files = listOf(zippedSkin("workbench")))
+            window.settle()
+            if (!offered) window.click("skin-add")
+            window.settle()
+        }
+    }
+    workbench("calculator-skin-workbench", ThemeMode.Light)
+    workbench("calculator-skin-workbench-small", ThemeMode.Dark, 360, 640)
+    workbench("calculator-skin-workbench-landscape", ThemeMode.Light, 800, 390)
+    workbench("calculator-skin-workbench-scientific", ThemeMode.Light, scientific = true)
+    workbench("calculator-skin-workbench-offer", ThemeMode.Light, offered = true)
     fun sent(window: HeadlessWindow, file: PickedFile = harbour("calculator", HARBOUR_KEYS)) {
         window.dropFiles("display.primary", files = listOf(file))
         window.settle()
@@ -3879,6 +3897,29 @@ private fun lake(): ByteArray {
     canvas.drawCircle(470f, 380f, 190f, hills)
     canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
     return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
+}
+
+/** The skin of [name] in docs/skins as a ZIP file. */
+private fun zippedSkin(name: String): PickedFile {
+    val folder = File("../../docs/skins/$name").takeIf { it.isDirectory } ?: File("docs/skins/$name")
+    val bytes = java.io.ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(bytes).use { zip ->
+        for (file in folder.walkTopDown().filter { it.isFile }.sorted()) {
+            zip.putNextEntry(java.util.zip.ZipEntry(file.relativeTo(folder).invariantSeparatorsPath))
+            zip.write(file.readBytes())
+            zip.closeEntry()
+        }
+    }
+    return PickedFile("$name.zip", bytes.size().toLong()) { bytes.toByteArray() }
+}
+
+/** The files of skins for as long as a picture takes. */
+private class MemorySkins : dev.kpui.skin.SkinFiles {
+    private val files = HashMap<String, ByteArray>()
+    override suspend fun list(): List<String> = files.keys.toList()
+    override suspend fun read(name: String): ByteArray? = files[name]
+    override suspend fun write(name: String, bytes: ByteArray) { files[name] = bytes }
+    override suspend fun delete(name: String) { files.remove(name) }
 }
 
 /** A skin as somebody else would send it, for the pictures of what its user is shown. */

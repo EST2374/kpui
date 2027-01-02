@@ -2423,7 +2423,14 @@ frame, each write rendering every view of both again.
 - **The validator** (`SkinValidator`) uses the engine itself: it lays the screen out in a `Window` whose
   host shows nothing and asks it for the boxes of the slots. So what was measured is what is drawn, however
   an arrangement is nested. Its text system knows no fonts, or a skin would pass on one machine and fail
-  on the next.
+  on the next. What is behind a text is a list of colours: one of a fill, and of a picture (`SkinPicture`) the
+  brightest and the darkest of each part of it.
+
+A skin with pictures is a ZIP file (`SkinPackage`), which comes from a stranger. `SkinZip` reads its directory itself,
+in the common code, so that every platform refuses the same files, and before anything is unpacked: sizes that add up to
+too much, entries that share bytes, names that lead elsewhere. Unpacking is each system's own (`Inflater`, zlib,
+`DecompressionStream`), into an array of the size the directory says and no larger. How many pixels a picture has is read
+from its first bytes, before a decoder sees it. `SkinHost` keeps the file through `SkinFiles`, which an app gives it.
 
 ### Behind the system's bars
 

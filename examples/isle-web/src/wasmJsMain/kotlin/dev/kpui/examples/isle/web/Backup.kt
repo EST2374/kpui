@@ -18,8 +18,8 @@ import java.util.zip.timeIn
 import kotlin.js.Promise
 
 /**
- * All that the page keeps in the browser: the [files] of the notes, the calendars and the contacts
- * ([KeptFiles]) and the [settings] of the apps, by `store/key`. As a file it is a ZIP archive that
+ * All that the page keeps in the browser: the [files] of the notes, the calendars, the contacts
+ * and the skins with pictures ([KeptFiles]) and the [settings] of the apps, by `store/key`. As a file it is a ZIP archive that
  * other programs can use too: the notes are Markdown, the events `.ics` and the contacts `.vcf`.
  *
  * @property made when it was made, in milliseconds since 1970
@@ -99,7 +99,7 @@ internal class Backup(val made: Long, val files: List<Kept>, val settings: Map<S
         private const val VERSION = 1
 
         /** The folders the apps keep their files in; nothing else is taken out of an archive. */
-        private val folders = listOf("notes", "calendars", "contacts")
+        private val folders = listOf("notes", "calendars", "contacts", "skins")
 
         /** The settings of the backup page itself, which say when one was saved here. */
         const val OWN_SETTINGS = "backup"

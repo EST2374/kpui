@@ -138,7 +138,7 @@ class LauncherActivity : Activity() {
     private var barHidden = false
     private val signs = ArrayList<Subscription>()
 
-    internal val skins by lazy { launcherSkins(Kpui.settings("launcher")) }
+    internal val skins by lazy { launcherSkins(Kpui.settings("launcher"), skinFolder(this, "launcher")) }
     private lateinit var home: LauncherView
 
     override fun onCreate(savedInstanceState: Bundle?) {

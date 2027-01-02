@@ -212,7 +212,7 @@ fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, 
         if (screen.behind != null) skin.skin.contract.wallpaper?.let { bg(it) }
         provide(CurrentSkin, worn) {
             col(); flex1(); minH(0.px); minW(0.px)
-            fill?.let { bg(it) }
+            screen.behind?.let { bg(worn.look(it)) }
             SkinDrawing(screen, worn, size = null, bound = null, scale, page = screen.behind?.let { fill.over(WALLPAPER) }).run { screen(arrangement.root) }
         }
     }
@@ -304,6 +304,7 @@ private class SkinDrawing(
         val drawing = this@SkinDrawing
         when (node) {
             is Space -> div { flexWeight(node.weight) }
+            is Picture -> div { take(node); skin.skin.pictures[node.image.name]?.let { bgImage(it.image, node.image.fit) } }
             is Place -> slots[node.slot]?.let(::now)?.let { if (!isGone(it)) slot(it, at, node) { place(it, node, at.inRow) } }
             is Page -> page(node, at)
             is Box -> if (!isGone(node)) div {
@@ -394,7 +395,7 @@ private class SkinDrawing(
     }
 
     private fun Div.dress(look: SlotLook) {
-        look.fill?.let { bg(it) }
+        bg(look)
         if (look.radius > 0f) corners((look.radius * scale).px, look.corners)
         if (look.floats) floatingEdge()
         else look.border?.let { border((1.5f * scale).px, it) }
@@ -486,7 +487,7 @@ private class SkinDrawing(
         val isOn = binding?.isOn?.invoke()
         val isFilled = look.fill != null || look.face != null
         // The skin's colours for a button that is on, or the accent where it has none.
-        val lit = if (isOn == true && look.fillOn != null) look.copy(fill = look.fillOn, text = look.textOn ?: look.text, border = null)
+        val lit = if (isOn == true && look.fillOn != null) look.copy(fill = look.fillOn, text = look.textOn ?: look.text, border = null, picture = null)
         else if (isOn == true && !isFilled) look.copy(text = look.textOn ?: palette.accent) else look
         if (bound != null) {
             // A click leaves the focus where it is: in a field, or on the screen that takes keys.
@@ -498,7 +499,7 @@ private class SkinDrawing(
         }
         val hasEdge = isOn == true && isFilled && look.fillOn == null
         if (look.face == null) {
-            if (lit.fill != null) bg(lit.fill)
+            bg(lit)
             // The shadow that an app gives its text on a wallpaper is not for text on a ground of its own.
             if (lit.fill?.alpha == 255) textShadow(TextShadow.None)
             if (hasEdge) border((2 * scale).px, palette.accent)
@@ -542,8 +543,12 @@ private class SkinDrawing(
     }
 
     private fun Div.sign(slot: ActionSlot, look: SlotLook, binding: Binding?) {
-        val icon = skin.skin.icon(slot, binding?.icon?.invoke())
-        if (icon != null) icon(icon) { size((look.size * scale).px); flexNone(); if (!slot.isFilled) stroke(look.stroke); color(look.text) }
+        val name = binding?.icon?.invoke()
+        val icon = skin.skin.icon(slot, name)
+        // Of a picture its shape, in the colour that was found to be seen here.
+        val picture = skin.skin.iconPicture(slot, name)
+        if (picture != null) img(picture.image) { size((look.size * scale).px); flexNone(); fit(ObjectFit.Contain); tint(look.text) }
+        else if (icon != null) icon(icon) { size((look.size * scale).px); flexNone(); if (!slot.isFilled) stroke(look.stroke); color(look.text) }
         else text(binding?.sign?.invoke() ?: slot.sign) { size((look.size * scale).px); weight(look.weight); color(look.text); maxLines(1) }
     }
 

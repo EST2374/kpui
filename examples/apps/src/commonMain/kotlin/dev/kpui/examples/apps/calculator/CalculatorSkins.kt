@@ -627,5 +627,6 @@ private const val NUMPAD = """{
 /** The manifests that come with the calculator; the tests check that each is clean. */
 internal val calculatorManifests: List<String> = listOf(PAPER, POCKET, TILL_ROLL, NUMPAD)
 
-/** The calculator's skins and the one chosen, kept in [settings]. */
-fun calculatorSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(CalculatorContract, calculatorManifests, settings, ::reasonOf)
+/** The calculator's skins and the one chosen, kept in [settings]. Those of the user that have pictures are kept in [files]; without it they cannot be added. */
+fun calculatorSkins(settings: SettingsStore = SettingsStore.inMemory(), files: SkinFiles? = null): SkinHost =
+    SkinHost(CalculatorContract, calculatorManifests, settings, files, ::reasonOf)

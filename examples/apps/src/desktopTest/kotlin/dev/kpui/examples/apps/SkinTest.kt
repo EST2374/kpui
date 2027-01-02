@@ -369,7 +369,7 @@ class SkinTest {
         fun size() = skins.current.manifest.styles["digit"]?.size
         var text: String? = file(20)
         val told = ArrayList<SkinCheck>()
-        skins.follow({ text }, told::add)
+        skins.follow({ text?.let { SkinPackage(it) } }, told::add)
         window.advance(1000)
         assertEquals(SkinSize(fixed = 20f), size())
         assertEquals(1, told.size, "told once per text")

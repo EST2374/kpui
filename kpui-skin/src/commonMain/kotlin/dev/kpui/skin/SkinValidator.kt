@@ -33,14 +33,35 @@ class SkinCheck(
  * again, so a skin that comes out of here can always be used. Call it on the UI thread.
  */
 class SkinValidator(private val contract: SkinContract) {
-    /** Reads and checks a manifest. Never throws, whatever [manifest] is. */
-    fun check(manifest: String): SkinCheck {
+    /** Reads and checks a manifest that is a skin by itself, without pictures. Never throws, whatever [manifest] is. */
+    fun check(manifest: String): SkinCheck = check(manifest, emptyMap())
+
+    /** Checks a skin with its pictures, which are decoded in the background. Never throws either. */
+    suspend fun check(skin: SkinPackage): SkinCheck {
+        val issues = ArrayList(skin.notes)
+        val pictures = skin.pictures(issues)
+        // A name whose picture could not be used is known: that it is missing would be the second word about it.
+        val checked = check(skin.manifest, pictures, pictures.keys + skin.files.keys)
+        if (checked.isClean) for (name in pictures.keys - checked.skin.manifest.pictures) {
+            issues.add(SkinIssue(SkinPart.Value, "assets/$name", "nothing shows this picture", isError = false))
+        }
+        return SkinCheck(checked.skin, (issues + checked.issues).sortedBy { !it.isError }, checked.needsUpdate)
+    }
+
+    /**
+     * Checks a [manifest] with the [pictures] there are for it. Without [names] it is not known what should be there:
+     * the skin was checked when it came, and its pictures are not loaded yet.
+     */
+    internal fun check(manifest: String, pictures: Map<String, SkinPicture>, names: Set<String>? = pictures.keys): SkinCheck {
         val issues = ArrayList<SkinIssue>()
-        val reader = SkinReader(contract, contract.defaultSkin.manifest, issues)
+        val reader = SkinReader(contract, contract.defaultSkin.manifest, issues, names)
         val read = reader.read(manifest) ?: return SkinCheck(contract.defaultSkin, issues, reader.needsUpdate)
+        for ((slot, name) in read.tokens.icons) pictures[name]?.cover?.let { cover ->
+            if (cover !in SHAPE) issues.add(SkinIssue(SkinPart.Value, "tokens.icons.$slot", "only the shape of \"$name\" is drawn, and it has ${if (cover > SHAPE.endInclusive) "no clear parts" else "next to nothing in it"}"))
+        }
         // Of an arrangement that could not be read, only that there was one.
         val meant = read.screens.keys + issues.mapNotNull { (it.part as? SkinPart.Screen)?.screen }
-        return SkinCheck(settle(ResolvedSkin(contract, read, meant), issues), issues)
+        return SkinCheck(settle(ResolvedSkin(contract, read, meant, pictures), issues), issues)
     }
 
     /** Checks a skin that is there already; the app's own ones in a test. */
@@ -70,7 +91,7 @@ class SkinValidator(private val contract: SkinContract) {
         )
         is SkinPart.Screen -> manifest.copy(screens = manifest.screens - part.screen)
         else -> manifest
-    }, meant)
+    }, meant, pictures)
 
     /** What is to blame for a fault in [screen]: its arrangement if it is the skin's, else the styles. */
     private fun ResolvedSkin.blame(screen: SkinScreen, rule: SizeRule?): Pair<SkinPart, String> =
@@ -84,14 +105,15 @@ class SkinValidator(private val contract: SkinContract) {
             val worn = skin.wear(app)
             val palette = worn.theme.palette
             val mode = if (app.isDark) "dark" else "light"
-            fun measure(path: String, name: String, text: Color, ground: Color, least: Float) {
-                val got = contrast(text, ground)
+            // On a picture, or under one that lets its fill through, the place where the text is read worst counts.
+            fun measure(path: String, name: String, text: Color, grounds: List<Color>, least: Float) {
+                val got = grounds.minOf { contrast(text, it) }
                 // One message per place: a skin with one set of colours has each fault twice.
                 if (got < least) issues.getOrPut("$path $name") { SkinIssue(SkinPart.Styles, path, "$name, in $mode mode: contrast ${tenths(got)}, at least ${tenths(least)} is needed") }
             }
             // Menus, dialogs and the app's own parts write these on each other.
             fun pair(text: ThemeColor, ground: ThemeColor, least: Float = SMALL_TEXT) =
-                measure("tokens.colors", "${text.key} on ${ground.key}", text.of(palette), ground.of(palette), least)
+                measure("tokens.colors", "${text.key} on ${ground.key}", text.of(palette), listOf(ground.of(palette)), least)
             pair(ThemeColor.Text, ThemeColor.Window)
             pair(ThemeColor.TextMuted, ThemeColor.Window)
             pair(ThemeColor.Text, ThemeColor.Surface)
@@ -103,8 +125,9 @@ class SkinValidator(private val contract: SkinContract) {
                 val look = worn.look(role)
                 // What shows the wallpaper is read on no colour known here: the engine sees to it as it draws.
                 if (look.fill?.alpha != 255 && look.fill != null) return
-                look.fill?.let { measure("$path.$role", "text on its fill", look.text, it, least(look)) }
-                look.fillOn?.let { measure("$path.$role", "text on its fill while it is on", look.textOn ?: look.text, it, least(look)) }
+                look.fill?.let { measure("$path.$role", "text on its fill", look.text, listOf(it), least(look)) }
+                look.picture?.let { measure("$path.$role", "text on its picture", look.text, look.seen()!!, least(look)) }
+                look.fillOn?.let { measure("$path.$role", "text on its fill while it is on", look.textOn ?: look.text, listOf(it), least(look)) }
             }
             for (role in contract.roles) filled(role, worn, "styles")
             for (screen in contract.screens) for (size in listOf(null) + SizeRule.entries) {
@@ -113,23 +136,26 @@ class SkinValidator(private val contract: SkinContract) {
                 @Suppress("NAME_SHADOWING")
                 val worn = worn.within(arrangement).behind(screen, null)
                 // The wallpaper may be any.
-                val window = if (screen.behind == null) palette.window else worn.look(screen.behind).fill?.takeIf { it.alpha == 255 }
+                val window = if (screen.behind == null) listOf(palette.window) else worn.look(screen.behind).seen()
                 for (role in arrangement.styles.keys) if (role in contract.roles) filled(role, worn, "screens.${screen.id}.styles")
                 arrangement.root.grounds(window, worn) { id, behindIt ->
                     val slot = contract.slot(id) ?: return@grounds
                     for (each in listOf(slot) + screen.insteadOf(slot)) {
                         val look = worn.look(each)
-                        val ground = behindIt ?: look.fill?.takeIf { it.alpha == 255 } ?: continue
+                        val ground = behindIt ?: look.seen() ?: continue
+                        // What is seen of this slot itself, with what is behind it where it has no fill of its own.
+                        val own = look.seen(ground)
                         // An app writes smaller text into its parts as well.
                         for ((role, behind) in (each as? AreaSlot)?.inside.orEmpty()) {
                             val inner = worn.look(role)
-                            val on = behind?.let { worn.look(it).fill }
-                            if (inner.fill == null && on?.alpha.let { it == null || it == 255 }) measure("styles.$role", "text on ${behind?.let { "the fill of \"$it\"" } ?: "what is behind \"$each\""}", inner.text, on ?: look.fill.over(ground), least(inner))
+                            val on = behind?.let { worn.look(it) }?.takeIf { it.fill != null }
+                            if (inner.fill == null && (on == null || on.fill?.alpha == 255)) measure("styles.$role", "text on ${behind?.let { "the fill of \"$it\"" } ?: "what is behind \"$each\""}", inner.text, on?.seen() ?: own, least(inner))
                         }
                         if (look.fill == null) measure("styles.${each.role}", "text on what is behind \"$each\"", look.text, ground, if (each is AreaSlot) SMALL_TEXT else least(look))
                         val word = (each as? ActionSlot)?.word?.takeIf { look.word != WordPlace.None } ?: continue
-                        val written = worn.look(word, look, ground)
-                        measure("styles.${each.role}", "the word on \"$each\"", written.text, if (look.face == null) look.fill.over(ground) else ground, least(written))
+                        // The engine goes by the colour below a picture.
+                        val written = worn.look(word, look, ground.first())
+                        measure("styles.${each.role}", "the word on \"$each\"", written.text, if (look.face == null) own else ground, least(written))
                     }
                 }
             }
@@ -141,18 +167,26 @@ class SkinValidator(private val contract: SkinContract) {
 
     private fun tenths(value: Float): String = short((value * 10).toInt() / 10f)
 
-    /** Every slot of this arrangement with the colour behind it. */
-    private fun Node.grounds(ground: Color?, skin: WornSkin, tell: (slot: String, ground: Color?) -> Unit) {
+    /**
+     * The colours that a text in the box with this look may have behind it, the fill first and then those of the
+     * picture on it: with [ground] showing through. `null` where that is the wallpaper, which nobody knows.
+     */
+    private fun SlotLook.seen(): List<Color>? = fill?.takeIf { it.alpha == 255 }?.let { listOf(it) + picture?.on(it).orEmpty() }
+
+    private fun SlotLook.seen(ground: List<Color>): List<Color> = seen() ?: if (fill == null) ground else ground.map { fill.over(it) }
+
+    /** Every slot of this arrangement with the colours behind it. */
+    private fun Node.grounds(ground: List<Color>?, skin: WornSkin, tell: (slot: String, ground: List<Color>?) -> Unit) {
         // Of what shows the wallpaper nothing is known.
-        fun on(fill: Color?): Color? = if (fill == null) ground else if (fill.alpha == 255) fill else ground?.let { fill.over(it) }
+        fun on(look: SlotLook?): List<Color>? = if (look == null) ground else look.seen() ?: ground?.let { look.seen(it) }
         when (this) {
             is Box -> {
-                val own = on(style?.let { skin.look(it).fill })
+                val own = on(style?.let { skin.look(it) })
                 for (child in children) child.grounds(own, skin, tell)
             }
             is Page -> {
                 tell(slot, ground)
-                val own = on(contract.slot(slot)?.let { skin.look(it).fill })
+                val own = on(contract.slot(slot)?.let { skin.look(it) })
                 top?.grounds(own, skin, tell)
                 bottom?.grounds(own, skin, tell)
             }
@@ -331,6 +365,9 @@ class SkinValidator(private val contract: SkinContract) {
         private const val ROUNDING = 1f
         private const val LETTER = 0.6f
         private const val MOST = 5
+
+        // How much of a picture is opaque that gives an icon its shape.
+        private val SHAPE = 0.02f..0.9f
         // A longer value is cut off with an ellipsis, as it has to be anywhere.
         private const val SAMPLE = 6
     }

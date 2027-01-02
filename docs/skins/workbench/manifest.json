@@ -1,0 +1,55 @@
+{
+  "format": 1,
+  "app": "calculator",
+  "contract": 1,
+  "id": "dev.kpui.workbench",
+  "name": "Workbench",
+  "author": "kpui",
+  "tokens": {
+    "colors": {
+      "dark": {
+        "window": "#3a2619", "surface": "#453f3b", "text": "#fbf5ea", "textMuted": "#e6d8c4", "accent": "#dcb05c", "onAccent": "#241505", "danger": "#ffa08c",
+        "ivory": "#ece2cc", "ink": "#241b12", "glass": "#b8c3a0", "faded": "#33392a"
+      }
+    },
+    "sizes": { "key": 14, "gap": 8, "edge": 12 },
+    "corners": "round"
+  },
+  "styles": {
+    "bench":    { "fill": "window", "image": "walnut.jpg" },
+    "glass":    { "fill": "glass", "image": "glass.png", "fit": "stretch", "radius": 10, "border": "#1d130b" },
+    "display":  { "text": "ink", "size": 44, "weight": "normal", "font": "mono" },
+    "result":   { "text": "faded", "size": 24, "font": "mono" },
+    "note":     { "text": "text" },
+    "tool":     { "text": "text" },
+    "digit":    { "fill": "ivory", "image": "ivory.png", "fit": "stretch", "text": "ink", "radius": "key", "font": "serif", "size": 30 },
+    "operator": { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "key" },
+    "clear":    { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "#ffc0ac", "radius": "key" },
+    "equals":   { "fill": "accent", "image": "brass.png", "fit": "stretch", "text": "onAccent", "radius": "key" },
+    "function": { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "key" },
+    "swap":     { "fill": "surface", "image": "slate.png", "fit": "stretch", "text": "text", "radius": "key" }
+  },
+  "screens": {
+    "basic": [{ "root": { "column": [
+      { "row": [
+        { "image": "screw.png", "width": 18, "height": 18 }, { "space": 1 }, { "image": "screw.png", "width": 18, "height": 18 }
+      ] },
+      { "column": [{ "slot": "display.primary", "weight": 1 }, { "slot": "display.result" }], "style": "glass", "pad": [8, 16], "weight": 1 },
+      { "row": [
+        { "slot": "tools.history" }, { "slot": "tools.converter" }, { "slot": "tools.programmer" }, { "slot": "tools.scientific" },
+        { "space": 1 }, { "slot": "tools.feedback" }, { "slot": "tools.look" }
+      ] },
+      { "grid": [
+        ["keypad.clear",   "keypad.brackets", "keypad.percent", "tools.backspace"],
+        ["keypad.digit.7", "keypad.digit.8",  "keypad.digit.9", "keypad.divide"],
+        ["keypad.digit.4", "keypad.digit.5",  "keypad.digit.6", "keypad.times"],
+        ["keypad.digit.1", "keypad.digit.2",  "keypad.digit.3", "keypad.minus"],
+        ["keypad.sign",    "keypad.digit.0",  "keypad.point",   "keypad.plus"],
+        ["keypad.equals",  "keypad.equals",   "keypad.equals",  "keypad.equals"]
+      ], "gap": "gap", "weight": 2.6 },
+      { "row": [
+        { "image": "screw.png", "width": 18, "height": 18 }, { "space": 1 }, { "image": "screw.png", "width": 18, "height": 18 }
+      ] }
+    ], "gap": 6, "pad": "edge", "style": "bench" } }]
+  }
+}

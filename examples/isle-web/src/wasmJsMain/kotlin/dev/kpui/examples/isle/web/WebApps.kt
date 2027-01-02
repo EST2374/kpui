@@ -122,7 +122,7 @@ internal class WebApp(
  */
 internal val webApps: List<WebApp> = listOf(
     WebApp(entry("calculator", "Calculator", "Basic, scientific and programmer keys, units", ToolboxIcons.Calculator, "converter", "math"), "Tools", 265f) {
-        Kpui.settings("calculator").let { RunningApp(CalculatorView(CalculatorModel(it), skins = calculatorSkins(it))) }
+        Kpui.settings("calculator").let { RunningApp(CalculatorView(CalculatorModel(it), skins = calculatorSkins(it, keptSkins("calculator")))) }
     },
     WebApp(entry("weather", "Weather", "The forecast of Open-Meteo, with warnings", ToolboxIcons.Weather, "forecast", "rain"), "Tools", 205f) { host ->
         val service = if (host.sample) SampleWeather(::now) else OpenMeteo(::fetchText)
@@ -170,7 +170,7 @@ internal val webApps: List<WebApp> = listOf(
         val model = NotesModel(keptNotes(settings), settings, BrowserDates, platform)
         // What another page of the site wrote meanwhile is read when this one is looked at again.
         onPage(shown = model::start, hidden = model::saveNow)
-        RunningApp(NotesView(model, skins = notesSkins(settings)), resume = model::start, pause = model::saveNow)
+        RunningApp(NotesView(model, skins = notesSkins(settings, keptSkins("notes"))), resume = model::start, pause = model::saveNow)
     },
     WebApp(entry("phone", "Phone", "Dial pad and calls, made up here", ToolboxIcons.Phone, "calls", "dialer"), "People", 140f) { host ->
         // A call placed here is made up too: it is answered, goes on until it is hung up, and is in the log then.
@@ -178,7 +178,7 @@ internal val webApps: List<WebApp> = listOf(
         lateinit var model: PhoneModel
         val line = MadeUpCalls(BrowserDates, log) { model.contacts.contacts }
         model = PhoneModel(host.asker, pageContacts, line, NamedCalls(log, pageContacts), BrowserDates, Kpui.settings("phone"))
-        RunningApp(PhoneWithCalls(PhoneView(model, skins = phoneSkins(Kpui.settings("phone"))), line), resume = model::resume)
+        RunningApp(PhoneWithCalls(PhoneView(model, skins = phoneSkins(Kpui.settings("phone"), keptSkins("phone"))), line), resume = model::resume)
     },
     WebApp(entry("contacts", "Contacts", "An address book, kept in this browser", ContactsIcon, "people", "address book"), "People", 185f) { host ->
         val model = PhoneModel(host.asker, pageContacts, dates = BrowserDates, settings = Kpui.settings("contacts"), contactsOnly = true)

@@ -24,6 +24,7 @@ import dev.kpui.examples.apps.notes.FolderNoteStore
 import dev.kpui.examples.apps.notes.NoteStore
 import dev.kpui.examples.apps.notes.SampleNotes
 import dev.kpui.examples.apps.notes.Shelf
+import dev.kpui.examples.apps.skins.SkinFolder
 import dev.kpui.examples.apps.sync.FolderStore
 import dev.kpui.examples.platform.JavaFolder
 import java.io.File
@@ -71,6 +72,9 @@ internal fun keptCalendars(today: Long): CalendarSource {
     followOthers(folder, stored.store)
     return JoinedCalendars(fixed, stored)
 }
+
+/** Where the skins of [app] that have pictures are: none on the first visit. */
+internal fun keptSkins(app: String) = SkinFolder(JavaFolder(File(KeptFiles.FOLDER, "skins/$app")))
 
 /** Where the page's contacts are. */
 internal val contactsFolder = File(KeptFiles.FOLDER, "contacts")

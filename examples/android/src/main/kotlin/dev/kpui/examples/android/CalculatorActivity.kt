@@ -15,7 +15,7 @@ import dev.kpui.examples.apps.calculator.calculatorSkins
  */
 class CalculatorActivity : Activity() {
     private val model by lazy { CalculatorModel(Kpui.settings("calculator")) }
-    internal val skins by lazy { calculatorSkins(Kpui.settings("calculator")) }
+    internal val skins by lazy { calculatorSkins(Kpui.settings("calculator"), skinFolder(this, "calculator")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

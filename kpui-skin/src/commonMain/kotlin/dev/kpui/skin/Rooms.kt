@@ -34,7 +34,7 @@ internal class Rooms(private val sizeOf: (SkinSize) -> Float, private val leastO
 
     private fun lay(node: Node, box: Rect) {
         when (node) {
-            is Space -> {}
+            is Picture, is Space -> {}
             is Place -> boxes[node.slot] = box
             // Of the part itself, what is free of the bars over it.
             is Page -> {

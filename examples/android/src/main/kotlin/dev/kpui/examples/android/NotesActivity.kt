@@ -130,7 +130,7 @@ class NotesActivity : Activity() {
         NotesSync(model, phoneBackend(this), FileSyncStore(File(filesDir, "notes-sync.json")))
     }
 
-    internal val skins by lazy { notesSkins(Kpui.settings("notes")) }
+    internal val skins by lazy { notesSkins(Kpui.settings("notes"), skinFolder(this, "notes")) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -150,7 +150,7 @@ class NotesActivity : Activity() {
 
     private fun receive(intent: Intent, again: Boolean = false) {
         // A skin (docs/SKINS.md) and no note: shown to the user, who adds it or not.
-        if (intent.action == Intent.ACTION_VIEW || intent.type == "application/json") return offerSkin(intent, skins, again)
+        if (intent.action == Intent.ACTION_VIEW || intent.type in SKIN_TYPES) return offerSkin(intent, skins, again)
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         model.receive(
             intent.getStringExtra(Intent.EXTRA_SUBJECT),

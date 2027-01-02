@@ -96,7 +96,7 @@ private fun Div.sampleCards(columns: Int, scale: Float) {
         row(); gap((8 * scale).px); flexNone()
         for ((title, text) in line) div {
             col(); flex1(); minW(0.px); gap((6 * scale).px); p((14 * scale).px)
-            card.fill?.let { bg(it) }
+            bg(card)
             if (card.radius > 0f) corners((card.radius * scale).px, card.corners)
             card.border?.let { border((1.5f * scale).px, it) }
             text(title) { size((card.size * scale).px); weight(card.weight); card.font?.let { fontFamily(it) }; color(card.text); maxLines(1); ellipsis() }
@@ -374,5 +374,6 @@ private const val INDEX = """{
 /** The manifests that come with the notes; the tests check that each is clean. */
 internal val notesManifests: List<String> = listOf(PAPER, DOCK, INDEX)
 
-/** The notes' skins and the one chosen, kept in [settings]. */
-fun notesSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(NotesContract, notesManifests, settings, ::reasonOf)
+/** The notes' skins and the one chosen, kept in [settings]. Those of the user that have pictures are kept in [files]; without it they cannot be added. */
+fun notesSkins(settings: SettingsStore = SettingsStore.inMemory(), files: SkinFiles? = null): SkinHost =
+    SkinHost(NotesContract, notesManifests, settings, files, ::reasonOf)

@@ -475,5 +475,6 @@ private const val MONO = """{
 /** The manifests that come with the launcher; the tests check that each is clean. */
 internal val launcherManifests: List<String> = listOf(PAPER, RAIL, MONO)
 
-/** The launcher's skins and the one chosen, kept in [settings]. */
-fun launcherSkins(settings: SettingsStore = SettingsStore.inMemory()): SkinHost = SkinHost(LauncherContract, launcherManifests, settings, ::reasonOf)
+/** The launcher's skins and the one chosen, kept in [settings]. Those of the user that have pictures are kept in [files]; without it they cannot be added. */
+fun launcherSkins(settings: SettingsStore = SettingsStore.inMemory(), files: SkinFiles? = null): SkinHost =
+    SkinHost(LauncherContract, launcherManifests, settings, files, ::reasonOf)

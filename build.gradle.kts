@@ -241,7 +241,9 @@ tasks.register("verify") {
     // kpui-web's text on the CPU, with WebGPU and with WebGL 2 against the screenshots, the
     // canvas host, and the gallery's page compiled.
     dependsOn(":kpui-core:wasmJsBrowserTest", ":kpui-gpu:wasmJsBrowserTest", ":kpui-web:wasmJsBrowserTest")
-    dependsOn(":kpui-components:compileKotlinWasmJs", ":kpui-skin:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
+    // Skins from files are unpacked with what each system has for it, the browser too.
+    dependsOn(":kpui-skin:wasmJsBrowserTest")
+    dependsOn(":kpui-components:compileKotlinWasmJs", ":examples:gallery:compileKotlinWasmJs", ":examples:web:compileKotlinWasmJs")
     // Isle and the example apps as a page: the part of examples/apps that is compiled for the
     // browser, with its stand-ins for Java's classes; and the decimals and zones of examples/platform,
     // which are in Kotlin there, against what the JVM gives.

@@ -100,7 +100,7 @@ internal class LauncherPage(
             val settings = Kpui.settings("launcher")
             val model = LauncherModel(catalog, clock, store = SettingsLauncherStore(settings), guideNewUsers = true)
             model.startClock()
-            LauncherView(model, skins = launcherSkins(settings))
+            LauncherView(model, skins = launcherSkins(settings, keptSkins("launcher")))
         }
     }
 }

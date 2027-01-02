@@ -12,6 +12,8 @@ import android.os.ParcelFileDescriptor
 import dev.kpui.examples.apps.notes.NotesScreen
 import dev.kpui.skin.SkinHost
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,6 +59,17 @@ class SkinFileTest {
             assertEquals("harbour.json", skins.offer?.file)
             assertTrue(skins.own.isEmpty(), "only its user adds it")
             assertTrue(skins.current.isDefault)
+        }
+    }
+
+    /** With pictures it is a ZIP file, which is taken when it is shared: an app that opened every ZIP file would be in the way. */
+    @Test
+    fun aSkinWithPicturesIsShared() {
+        val zip = Uri.parse("content://org.example.chat/harbour.zip")
+        for (type in listOf("application/zip", "application/x-zip-compressed")) {
+            val skins = started(Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, zip)).skins.apply { awaitOffer() }
+            assertEquals("Harbour", skins.offer?.check?.skin?.name)
+            assertEquals("harbour.zip", skins.offer?.file)
         }
     }
 
@@ -137,7 +150,15 @@ class SkinFileTest {
                 else -> "calculator"
             }
             val skin = """{ "format": 1, "app": "$app", "contract": 1, "id": "com.example.harbour", "name": "Harbour", "tokens": { "corners": "round" } }"""
-            val file = File(context!!.cacheDir, "harbour.json").apply { writeText(skin) }
+            val isZip = uri.lastPathSegment!!.endsWith(".zip")
+            val file = File(context!!.cacheDir, "harbour").apply {
+                if (!isZip) writeText(skin)
+                else ZipOutputStream(outputStream()).use { zip ->
+                    zip.putNextEntry(ZipEntry("manifest.json"))
+                    zip.write(skin.encodeToByteArray())
+                    zip.closeEntry()
+                }
+            }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         }
 
