@@ -285,8 +285,12 @@ private abstract class PageStrip : View() {
         animate(at ?: (-page * width), LauncherModel.PAGE_SPRING, held = at != null, velocity = speed) {
             shown = it
             left(it.px)
+            standsAt(it)
         }
     }
+
+    /** Told where the strip's left side is drawn, with every frame that moves it. */
+    protected open fun standsAt(left: Float) {}
 
     private val end: Float get() = -(count - 1) * width
 
@@ -409,7 +413,7 @@ class LauncherView(
         val size = windowSize()
         pageWidth = size.width
         windowHeight = size.height
-        val lightWallpaper = model.wallpaperTone == WallpaperTone.Light
+        val lightWallpaper = model.wallpaperTone.darkText
         val drawerShown = model.drawerOpen || model.drawerMoving || pull >= 0f
         // The drawer darkens the wallpaper, so it always has light text; the home screen
         // follows the wallpaper.
@@ -502,7 +506,7 @@ class LauncherView(
         id("kids")
         // In the surface's flow, which keeps it out of the system bars already.
         flex1(); col(); gap(20.px); px(20.px); pt(24.px); pb(16.px)
-        if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
+        textShadow(groundOfText())
         div {
             col(); gap(2.px); flexNone()
             clockText(model.time, 56f)
@@ -712,7 +716,7 @@ class LauncherView(
         }
         // Light text gets a soft dark shadow, as on Android's launchers, so that it reads on a
         // light wallpaper too: Samsung's live wallpapers do not tell whether they are light.
-        if (model.wallpaperTone != WallpaperTone.Light) textShadow(LabelShadow)
+        textShadow(groundOfText())
         // A tap on a free place ends the edit mode, as on Android's launchers.
         onClick { if (model.editing) model.stopEditing() }
         // An element that takes clicks is read as one button, everything inside it merged into
@@ -728,7 +732,7 @@ class LauncherView(
     }
 
     private fun Div.homeParts() {
-        val ink = ink(model.wallpaperTone == WallpaperTone.Light)
+        val ink = ink(model.wallpaperTone.darkText)
         flex1(); relative()
         // No onScrollWheel for the mouse wheel: on Android it would turn every swipe here into
         // scroll events, and the rest of the swipe would scroll the drawer that just opened
@@ -782,6 +786,12 @@ class LauncherView(
     /** The home screen's pages, on the strip a swipe moves. */
     private inner class HomeStrip : PageStrip() {
         var ink by state(Color.White)
+
+        // The wallpaper moves with the pages, as far as they have come.
+        override fun standsAt(left: Float) {
+            // From nought, which has no sign: the first page is 0 and not -0.
+            if (width > 0f) model.pagesShownAt((0f - left) / width, count)
+        }
 
         override fun render(): Element = div {
             // Keyed by the visits, so that the first page shows at once when the launcher comes
@@ -1574,6 +1584,8 @@ class LauncherView(
         if (!shown) hidden()
         animateDrawer { t ->
             bg(if (systemWallpaper) Color.Black.withAlpha(0.55f * t) else LauncherColors.Night.withAlpha(t))
+            // Where the system can, the wallpaper goes out of focus as the shade comes.
+            model.wallpaperCoveredBy(t)
         }
     }
 
@@ -2575,6 +2587,7 @@ class LauncherView(
         // Before the tap's click, which may end the edit mode.
         val freeTap = !cancelled && p.onFreePlace && p.gesture == Gesture.None && !p.longPressed && !model.editing
         freeTaps = if (freeTap) freeTaps + 1 else 0
+        if (freeTap) model.tappedFreePlace(p.last)
         stopEdgeTurn()
         reorderJob?.cancel()
         reorderJob = null
@@ -2588,8 +2601,14 @@ class LauncherView(
                 // Felt where it lands, as the lift was by the long press (K4); a drop on no
                 // place goes back and is not.
                 val lands = model.drag?.over != null || model.widgetDrag?.let { it.over != null || it.removing } == true
+                // A live wallpaper hears of what lands on the home screen, as of a tap there.
+                val onHome = when (model.drag?.over) {
+                    is DropSlot.Page, is DropSlot.Dock, is DropSlot.Folder -> true
+                    else -> model.widgetDrag?.let { it.over != null && !it.removing } == true
+                }
                 model.drop()
                 if (lands) p.window.performHaptic(Haptic.Drop)
+                if (onHome) model.droppedAt(p.last)
             }
             Gesture.WidgetResize -> if (cancelled) model.cancelDrag() else model.drop()
             Gesture.PageSwipe -> {
@@ -2675,6 +2694,20 @@ class LauncherView(
         edgeDirection = 0
     }
 
+    /**
+     * What the home screen's text has around it to read on the wallpaper: nothing where dark text
+     * reads all over, a light glow around dark text where it may come over a dark place, and a
+     * dark shadow under light text, as on Android's launchers. Samsung's live wallpapers do not
+     * tell whether they are light, and a picture that is neither light nor dark as a whole can be
+     * light where the clock is: there the shadow is a stronger one.
+     */
+    private fun groundOfText(): TextShadow = when (model.wallpaperTone) {
+        WallpaperTone.Light -> TextShadow.None
+        WallpaperTone.Bright -> LabelGlow
+        WallpaperTone.Dark -> LabelShadow
+        WallpaperTone.Unknown -> StrongShadow
+    }
+
     /** The text colour on the home screen: near black on a light wallpaper, white on a dark one. */
     private fun ink(dark: Boolean): Color = if (dark) rgb(0x1B1B1F) else Color.White
 
@@ -2709,6 +2742,10 @@ class LauncherView(
 
         /** The shadow under the home screen's light text: the clock, the date and the labels. */
         val LabelShadow = TextShadow(Color.Black.withAlpha(0.55f), offsetY = 1f, blur = 4f)
+        /** Under light text on a wallpaper that may be light there ([groundOfText]). */
+        val StrongShadow = TextShadow(Color.Black.withAlpha(0.8f), offsetY = 1f, blur = 6f)
+        /** Around dark text on a wallpaper that is light for the most part. */
+        val LabelGlow = TextShadow(Color.White.withAlpha(0.9f), blur = 5f)
 
         /** The kids mode's green, kpui's own dark-theme green: the apps a parent picked. */
         val KidsGreen = KpuiGreen.Dark

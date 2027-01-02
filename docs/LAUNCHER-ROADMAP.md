@@ -33,6 +33,7 @@ workaround in the example that hides the gap.
 - [x] H16 A kids mode (a comfort lock, not a device policy)
 - [ ] H17 A status bar of kpui's own (a prototype, off by default)
 - [ ] H18 Which app does what: kpui's or the phone's own · Depends on: H11, H14 (built; tried on an Android 11 emulator, not yet on a phone)
+- [ ] H19 A wallpaper that moves with the pages, hears taps and blurs behind the drawer · Depends on: H2, H5 (built; tried on an Android 12 emulator, not yet on a phone)
 
 Work order: H1 to H3 need nothing new from the framework, so they come first. I4 (touch
 gestures, [ROADMAP.md](ROADMAP.md), input track) unlocks most of the rest and is worth doing
@@ -131,6 +132,21 @@ not inside the launcher. Once one starts, it moves into [ROADMAP.md](ROADMAP.md)
   at all, and white signs were hard to see on a light pink one. "Status bar symbols" in the
   settings (Auto, White, Dark) picks the colour for the home screen, for the system's bar and for
   kpui's own; the drawer and the settings stay dark with white signs.
+- **Light, but not all over.** Android calls a picture light only when dark text reads
+  everywhere on it: a twentieth of dark places is too much. Every other picture counted as dark,
+  and on a light pink one on the Galaxy S24 the white clock, the date and the labels could hardly
+  be read. Now a picture Android calls neither light nor dark goes by how much of it has which
+  colour (`WallpaperTone.ofShares`): a light one is `Bright` and gets dark text and dark signs,
+  with a light glow around the text for its dark places; one in between, or light with more than
+  a third of it dark, is `Unknown`, as a live wallpaper that says nothing, and its white text gets
+  a stronger shadow than a dark wallpaper's. The main colour does not tell: since Android 12 it
+  is the one to make a theme of, and of a pale pink picture an Android 12 emulator named a dark
+  magenta. Android counts the colours and keeps the count in `WallpaperColors`, but shows an app
+  the three main ones only. `sharesOf` reads the rest from the way the colours are packed for
+  another process, and takes it only when all of it is as expected; otherwise the tone is
+  `Unknown`. Before Android 12 the main colour is the one most of the picture has and decides
+  (`ofMainColour`). Tests: `LauncherWallpaperTest` (the clock's contrast on such a picture, in
+  pixels), `SystemWallpaperTest` (the tone of pictures as Android counts them).
 
 ### H3 · App shortcuts and a fuller app menu
 
@@ -828,6 +844,44 @@ piece by piece (ROADMAP.md, X2) and never swaps anything by itself.
 - **Not there yet.** "Get" for an app that is not installed waits for the first releases (X1). Of
   the released apps only the calendar opens another, for a place; the messages and the camera will.
 - Tests: `AppChoicesTest`.
+
+### H19 · A wallpaper that moves, hears taps and blurs
+
+The launcher is a window over the system's wallpaper, which until now it only looked at (H2). A
+home app is also the one that tells the wallpaper what goes on over it.
+
+- **What the launcher says.** `WallpaperHost` (common code, `LauncherWallpaper.kt`): where the
+  pages stand, in every frame of a swipe and of the glide after it; a tap on a free place; an app
+  or a widget that lands on the home screen; how far the drawer has come. The view tells the
+  model, the model tells the host of a change only. The desktop and the browser have no host.
+- **Parallax.** On Android `SystemWallpaper` passes the pages on with
+  `WallpaperManager.setWallpaperOffsets` and `setWallpaperOffsetSteps`. A picture wider than the
+  screen moves with them, and a live wallpaper hears it (`onOffsetsChanged`). Fewer than four
+  pages count as four (`WallpaperShift`), as in Android's own launcher, so that one swipe does
+  not carry the picture from edge to edge. The strips behind the bars (H2) are read at the place
+  the picture stands at, and again when it rests at another.
+- **Taps and drops.** `sendWallpaperCommand` with `COMMAND_TAP` for a tap on a free place outside
+  the edit mode and `COMMAND_DROP` for what lands on a page or in the dock, in the screen's
+  pixels: live wallpapers that answer a touch do so under kpui's launcher too.
+- **Blur behind the drawer.** From Android 12 on the wallpaper goes out of focus as the drawer
+  comes, with the drawer's own motion (`FLAG_BLUR_BEHIND`, `blurBehindRadius`), on phones that
+  blur behind windows and while they do (`addCrossWindowBlurEnabledListener`: not while saving
+  power). The dark shade stays, so nothing changes where there is no blur.
+- **What Android keeps for itself.** The wallpaper's zoom when an app opens
+  (`setWallpaperZoomOut`) is not for apps. And Android blurs behind a whole window, not behind a
+  part of one: the dock keeps its frosted look. A blurred copy of the picture in the dock would
+  need the access to all files and does nothing for a live wallpaper.
+- **Not there yet.** A switch for the blur in the settings, should it cost too much on a phone;
+  a two-finger tap (`COMMAND_SECONDARY_TAP`); live wallpapers of kpui's own (`WallpaperService`).
+- Tests: `LauncherWallpaperTest` (what the launcher says while a finger turns pages, taps, drops
+  and opens the drawer), `SystemWallpaperTest` on the simulated Android (offsets, steps, commands
+  in the screen's pixels, the window's blur, nothing before Android 12).
+- **On an Android 12 emulator** (made to blur with `ro.surface_flinger.supports_background_blur`),
+  with a picture two screens wide and five pages: the window manager has the offsets
+  (`mLastWallpaperX=0.25` on the second page, steps of 0.25), the picture stands a quarter of its
+  way further, the open drawer's window has `blurBehindRadius=66` and the picture's lines are
+  gone behind it, and closed it has neither radius nor flag. Not tried: a phone, a live
+  wallpaper that answers taps, and what the blur costs in frames and battery.
 
 ## How each item is checked
 

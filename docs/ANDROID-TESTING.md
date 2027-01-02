@@ -45,6 +45,10 @@ whole job is such a conversation:
   (`WidgetsAndChosenAppsTest`); how the picture looks is `HeadlessWindow`'s and the phone's.
 - **Apps the user chose:** in which app an intent opens (`WidgetsAndChosenAppsTest`). The
   shadow fails on an intent for a package that is not installed: keep to installed ones.
+- **The wallpaper:** where the launcher puts it for a page, the taps and drops it passes on,
+  the blur it asks of its window, the tone it reads from Android's colours
+  (`SystemWallpaperTest`; Robolectric keeps the commands, a shadow of the test's own the
+  offsets). That a picture moves, a live wallpaper answers and a phone blurs is the devices'.
 
 ## What stays with the emulator and the phone
 

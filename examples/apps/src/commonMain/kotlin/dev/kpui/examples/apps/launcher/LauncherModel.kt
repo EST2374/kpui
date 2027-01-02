@@ -13,6 +13,7 @@ import dev.kpui.examples.apps.files.FileIcons
 import dev.kpui.examples.apps.maps.MapsIcons
 import dev.kpui.examples.apps.settings.SettingsIcons
 import dev.kpui.examples.apps.weather.WeatherIcons
+import kotlin.math.pow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -756,11 +757,71 @@ data class AppDrag(
 
 /**
  * How light the wallpaper behind the home screen is. It picks the colour of the clock, the labels
- * and the system bars' icons: dark ones on a [Light] wallpaper, light ones on a [Dark] one. When
- * it is [Unknown] (many live wallpapers report no colours), the text is light, with a soft shadow
- * that keeps it readable on whatever is there.
+ * and the system bars' icons: dark ones on a [Light] wallpaper, light ones on a [Dark] one.
+ *
+ * Few pictures are one or the other all over. [Bright] is light for the most part, with places
+ * that are not: the text is dark as on a light one, with a light glow around it for those places.
+ * [Unknown] is in between, or says nothing (many live wallpapers report no colours): the text is
+ * light, with a stronger shadow than a dark wallpaper needs, which keeps it readable on whatever
+ * is there.
  */
-enum class WallpaperTone { Dark, Light, Unknown }
+enum class WallpaperTone {
+    Dark, Light, Unknown, Bright;
+
+    /** Whether text and signs on the wallpaper are dark. */
+    val darkText: Boolean get() = this == Light || this == Bright
+
+    companion object {
+        // White text with a shadow is the look of a home screen, so it stays until the picture
+        // is clearly light: on this luminance black has four times white's contrast.
+        private const val BRIGHT = 0.45f
+        private const val DARK = 0.18f
+
+        // With more of it dark than this, a picture that is light on average is two pictures.
+        private const val DARK_SHARE = 0.35f
+
+        /**
+         * The tone of a picture of which only the main colour's [luminance] is known (0 black,
+         * 1 white), not whether it is that colour all over: never [Light].
+         */
+        fun ofMainColour(luminance: Float): WallpaperTone = when {
+            luminance > BRIGHT -> Bright
+            luminance < DARK -> Dark
+            else -> Unknown
+        }
+
+        /**
+         * The tone of a picture from its colours and how much of it each has: [shares] are pairs
+         * of a colour as `0xRRGGBB` and its share in any unit, such as the pixels counted. `null`
+         * where they say nothing, all shares being 0. Never [Light] either: a share says how much
+         * of the picture is dark, not where.
+         */
+        fun ofShares(shares: List<Pair<Int, Int>>): WallpaperTone? {
+            var all = 0.0
+            var light = 0.0
+            var dark = 0.0
+            for ((colour, share) in shares) {
+                if (share <= 0) continue
+                val luminance = luminanceOf(colour)
+                all += share
+                light += share * luminance
+                if (luminance < DARK) dark += share
+            }
+            if (all <= 0.0) return null
+            val mean = (light / all).toFloat()
+            return if (mean > BRIGHT && dark / all > DARK_SHARE) Unknown else ofMainColour(mean)
+        }
+
+        /** The luminance of the colour `0xRRGGBB` as WCAG counts it, from 0 (black) to 1 (white). */
+        private fun luminanceOf(colour: Int): Double {
+            fun part(value: Int): Double {
+                val v = value / 255.0
+                return if (v <= 0.04045) v / 12.92 else ((v + 0.055) / 1.055).pow(2.4)
+            }
+            return 0.2126 * part(colour shr 16 and 0xFF) + 0.7152 * part(colour shr 8 and 0xFF) + 0.0722 * part(colour and 0xFF)
+        }
+    }
+}
 
 /**
  * What the wallpaper has just behind one of the system's bars, which can differ from the
@@ -828,6 +889,7 @@ class LauncherModel(
     asker: PlatformAsker? = null,
     guideNewUsers: Boolean = false,
     commandRunner: CommandRunner? = null,
+    private val wallpaperHost: WallpaperHost? = null,
 ) : Entity() {
     // Reading the contacts needs the user's leave; without a source or an asker, the search
     // has no contacts at all (and no row that asks for them).
@@ -1115,7 +1177,7 @@ class LauncherModel(
     val shadesStatusBar: Boolean get() = !ownStatusBar && signsNeedShade
 
     private fun isLight(ground: BarGround?): Boolean =
-        if (ground == null) wallpaperTone == WallpaperTone.Light else ground == BarGround.Light
+        if (ground == null) wallpaperTone.darkText else ground == BarGround.Light
 
     // The drawer's motion is an entity of its own: a view that shows the apps reads this model,
     // and opening the drawer should not build them again.
@@ -2649,6 +2711,43 @@ class LauncherModel(
 
     /** Opens the system's wallpaper picker. */
     fun pickWallpaper() = catalog.pickWallpaper()
+
+    // What the wallpaper was told last: it hears of a change, not of every frame.
+    private var wallpaperPosition = Float.NaN
+    private var wallpaperPages = 0
+    private var wallpaperCover = Float.NaN
+
+    /**
+     * Told by the view where it has drawn the home screen's pages: [position] in pages from the
+     * first, of [count] ([WallpaperHost.pagesAt]). The model's [page] is where they are going;
+     * a wallpaper moves with where they are.
+     */
+    fun pagesShownAt(position: Float, count: Int) {
+        val host = wallpaperHost ?: return
+        if (position == wallpaperPosition && count == wallpaperPages) return
+        wallpaperPosition = position
+        wallpaperPages = count
+        host.pagesAt(position, count)
+    }
+
+    /** Told by the view how far it has drawn the drawer over the wallpaper, from 0 to 1 ([WallpaperHost.covered]). */
+    fun wallpaperCoveredBy(amount: Float) {
+        val host = wallpaperHost ?: return
+        val cover = amount.coerceIn(0f, 1f)
+        if (cover == wallpaperCover) return
+        wallpaperCover = cover
+        host.covered(cover)
+    }
+
+    /** A tap at [at] on a free place of the home screen, which a live wallpaper may answer. */
+    fun tappedFreePlace(at: Point) {
+        wallpaperHost?.tapped(at)
+    }
+
+    /** An app or a widget landed on the home screen at [at]. */
+    fun droppedAt(at: Point) {
+        wallpaperHost?.dropped(at)
+    }
 
     // -----------------------------------------------------------------------------------------
     // Dragging
