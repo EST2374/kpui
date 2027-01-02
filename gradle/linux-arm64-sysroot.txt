@@ -1,8 +1,9 @@
 # The Debian packages (arm64) that make kpui-native's sysroot for linuxArm64 (roadmap M11):
-# the development files of FreeType, HarfBuzz, fontconfig, ICU, libpng and SDL3, and every
-# shared library they and Kotlin/Native's programs need at run time, so the tests can run under
-# qemu-aarch64. Each line: the SHA-256 that Debian's signed package index lists, and the path in
-# the archive. Made by kpui-native/scripts/linux-arm64-sysroot-packages.sh from Debian sid as of
+# the development files of FreeType, HarfBuzz, fontconfig, ICU, libpng and SDL3, every shared
+# library they and Kotlin/Native's programs need at run time, and the C library's converters for
+# iconv, so the tests can run under qemu-aarch64. Each line: the SHA-256 that Debian's signed
+# package index lists, and the path in the archive. Made by
+# kpui-native/scripts/linux-arm64-sysroot-packages.sh from Debian sid as of
 # the snapshot named in gradle/linux-arm64-sysroot.gradle.kts; run it again to move to another.
 72ef3f0f11ebd17c631433a0f16399658d7cbf994f0bc8271dea0422954cf4a9  pool/main/a/alsa-lib/libasound2t64_1.2.16.1-3_arm64.deb
 0fc8626dbda2d204cbb26ec57985728169ceec97de4a828d6d065eb1505be096  pool/main/b/brotli/libbrotli1_1.2.1-1_arm64.deb
@@ -19,6 +20,7 @@ f6c9ba66f5659c9373391e8b6ae515bfbd855aef2b9c29a595e6b6270881d8df  pool/main/g/gc
 0030cdc4393d5c750825dae65f80b1d68aa498ddbc0dc98fc539eef876b517d5  pool/main/g/gcc-16/libgcc-s1_16.2.0-8_arm64.deb
 0018079bc1cbfdb99a45185f4f5e9c3248c7ede7939d9543a41e5144d2ab6cf1  pool/main/g/gcc-16/libstdc++6_16.2.0-8_arm64.deb
 f20953da27a96bbf791698458d99a404f7cf4c419fcdaed971c1bd1934dda58a  pool/main/g/glib2.0/libglib2.0-0t64_2.90.2-1_arm64.deb
+7061ba154355e8b6fce4b1b824b006fb98414a7ef810fab3054c40ae719c6ba6  pool/main/g/glibc/libc-gconv-modules-extra_2.43-8_arm64.deb
 c13ea7c47147a34cc882d9821037bdf02c8bf3c28dfc0f27b01d8bbfba826b90  pool/main/g/glibc/libc6_2.43-8_arm64.deb
 ffff99a843c922e87e1797e9a38e10ea8782b1786952226c8b4f42f77ed6a602  pool/main/g/graphite2/libgraphite2-3_1.3.15-3_arm64.deb
 bf523aae78d207f064345fa5eec34e4ec37d4c9b144992b9a68a678a900104ed  pool/main/h/harfbuzz/libharfbuzz-dev_14.4.0+ds-1_arm64.deb
