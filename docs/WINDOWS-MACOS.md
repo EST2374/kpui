@@ -155,11 +155,13 @@ winget install --id MSYS2.MSYS2 -e
 ```
 
 ```powershell
-C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-x86_64-freetype mingw-w64-x86_64-harfbuzz mingw-w64-x86_64-icu mingw-w64-x86_64-libpng mingw-w64-x86_64-sdl3 mingw-w64-x86_64-pkgconf"
+C:\msys64\usr\bin\bash.exe -lc "pacman -Syu --noconfirm; pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-harfbuzz mingw-w64-ucrt-x86_64-icu mingw-w64-ucrt-x86_64-libpng mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-pkgconf"
 ```
 
-They are the `mingw64` environment's, which link against msvcrt as Kotlin/Native's own MinGW
-toolchain does; `ucrt64`'s would put two C runtimes in one program. MSYS2 elsewhere than
+They are the `ucrt64` environment's. (`mingw64`, which the build used before, lost FreeType and
+HarfBuzz at the end of 2026.) Their DLLs run on Windows' universal C runtime, the program itself on
+msvcrt as Kotlin/Native's toolchain links it; that is safe as long as no `FILE*` and no memory to
+free crosses from one to the other (`gradle/msys2.gradle.kts`). MSYS2 elsewhere than
 `C:\msys64`: `-Pkpui.msys2=D:\msys64`. Then, with the property quoted (PowerShell splits it
 otherwise):
 
@@ -171,7 +173,7 @@ otherwise):
 .\gradlew.bat "-Pkpui.allNativeTargets" :examples:native:runReleaseExecutableMingwX64
 ```
 
-The tests and the run task put `C:\msys64\mingw64\bin` and wgpu-native's directory on `PATH`;
+The tests and the run task put `C:\msys64\ucrt64\bin` and wgpu-native's directory on `PATH`;
 a program started by hand needs them there too. To hand the gallery to a machine without MSYS2, pack it:
 
 ```powershell
