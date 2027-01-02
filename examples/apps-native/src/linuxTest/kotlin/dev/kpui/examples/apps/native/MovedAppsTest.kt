@@ -106,7 +106,7 @@ class MovedAppsTest {
         val host = HeadlessWindow(390, 800, scale = 2f) { CameraView(model) }
         model.resume()
         host.settle()
-        assertTrue(host.shows("PHOTO") && host.shows("VIDEO"), host.texts())
+        assertTrue(host.shows("Photo") && host.shows("Video"), host.texts())
         picture(host, "camera")
         model.release()
         host.dispose()
