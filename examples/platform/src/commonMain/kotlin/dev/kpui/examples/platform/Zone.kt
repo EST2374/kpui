@@ -4,7 +4,8 @@ package dev.kpui.examples.platform
  * A time zone by its name, such as `Europe/Vienna`, with the rules of its clocks: summer time, and
  * what its country changed over the years. On the JVM's desktop and on Android it is Java's own
  * `TimeZone`, so that the apps which still use Java's classes can hand theirs over as it is; on
- * Linux it reads the system's zone files, and in a browser it asks the browser.
+ * Linux it is kotlinx-datetime's, which reads the system's zone files, and in a browser it asks the
+ * browser. No rules of clocks are written here.
  *
  * There is nothing to construct: [zoneNamed], [systemZone] and [utcZone] give zones.
  */

@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Zones as every system has them: the JVM from Java, Linux from its zone files, a browser from itself. */
+/** Zones as every system has them: the JVM from Java, Linux and a browser from kotlinx-datetime. */
 class ZoneTest {
     private val hour = 3_600_000
     private val winter = 1_796_558_400_000 // 6 December 2026, 12:00 UTC
@@ -83,39 +83,6 @@ class ZoneTest {
         // 1:59 before it and 3:00 after it come once.
         assertEquals(autumn - hour - 60_000, vienna.moment(autumn + hour - 60_000))
         assertEquals(autumn + hour, vienna.moment(autumn + 2 * hour))
-    }
-
-    @Test
-    fun aRuleWrittenOutCounts() {
-        val vienna = ZoneRules.ofRule("CET-1CEST,M3.5.0,M10.5.0/3")!!
-        assertEquals(hour, vienna.offset(winter))
-        assertEquals(2 * hour, vienna.offset(summer))
-        assertEquals(hour, vienna.offset(spring - 1))
-        assertEquals(2 * hour, vienna.offset(spring))
-        assertEquals(2 * hour, vienna.offset(autumn - 1))
-        assertEquals(hour, vienna.offset(autumn))
-        assertEquals(5 * hour + 45 * 60_000, ZoneRules.ofRule("<+0545>-5:45")!!.offset(winter))
-        assertEquals(-5 * hour, ZoneRules.ofRule("EST5")!!.offset(-1))
-        // The south, whose summer goes over the new year, and days counted through the year.
-        val sydney = ZoneRules.ofRule("AEST-10AEDT,M10.1.0,M4.1.0/3")!!
-        assertEquals(11 * hour, sydney.offset(winter))
-        assertEquals(10 * hour, sydney.offset(summer))
-        val counted = ZoneRules.ofRule("XXX-1YYY,J60/0,J300/0")!!
-        assertEquals(hour, counted.offset(1_803_859_200_000 - 1 - hour)) // 1 March 2027 begins there, an hour before it does in UTC
-        assertEquals(2 * hour, counted.offset(1_803_859_200_000 - hour))
-        for (text in listOf("", "Europe/Vienna", "CET", "CET-1CEST,M3", "CET-1CEST,x,y", "CET-1CEST,M3.5,M10.5.0")) {
-            assertEquals(null, ZoneRules.ofRule(text), text)
-        }
-    }
-
-    @Test
-    fun aDamagedFileIsNoZone() {
-        assertEquals(null, ZoneRules.read(ByteArray(0)))
-        assertEquals(null, ZoneRules.read(ByteArray(100)))
-        assertEquals(null, ZoneRules.read("TZif2".encodeToByteArray() + ByteArray(39)))
-        val huge = "TZif2".encodeToByteArray() + ByteArray(15) + ByteArray(24) { 0x7f }
-        assertEquals(null, ZoneRules.read(huge + ByteArray(200)))
-        assertEquals(0, ZoneRules.UTC.offset(winter))
     }
 
     @Test
