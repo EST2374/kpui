@@ -258,6 +258,11 @@ internal class EventLoop private constructor() {
             // Text fields show what an input method composes themselves, underlined at the caret;
             // without this, SDL asks input methods to show it in a window of their own.
             SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition")
+            // Without "hide_numpad" the number pad's keys have codes of their own: its digits and signs
+            // would be nobody's keys, and neither would its arrows with NumLock off. The other two
+            // are what SDL does when not told: digits and Latin letters by their place where
+            // the layout has none.
+            SDL_SetHint(SDL_HINT_KEYCODE_OPTIONS, "hide_numpad,french_numbers,latin_letters")
             // A window that is asked to close may stay open (Div.onCloseRequest), so SDL must not
             // end the program for it; the loop ends when the last window is gone.
             SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0")

@@ -1,5 +1,6 @@
 package dev.kpui.editor.model.remote
 
+import dev.kpui.editor.model.PathText
 import dev.kpui.editor.model.PictureFile
 import dev.kpui.editor.model.ProjectFs
 import dev.kpui.editor.model.lsp.Json
@@ -29,8 +30,9 @@ import kotlin.io.encoding.Base64
  * the language [servers] to clients that know [token]. [serve] handles one connection; the
  * platform accepts them (`EditorServer` on the JVM) and calls it for each, in parallel.
  *
- * Only paths inside [root] are served: a path with a `..` part or outside the folder is
- * refused. Of Git it says and does what the editor's own commands need for the files below
+ * Only what is in [root] is served: a path with a `..` part or outside the folder is refused,
+ * and so is one that a link in the project takes out of it. A link itself can be renamed and
+ * deleted. Of Git it says and does what the editor's own commands need for the files below
  * [root]. A client is as good as someone at this computer's keyboard: the build files and Git
  * hooks that it can write are run here. So the token is worth as much as a password, and the
  * keys that seal a connection come from it too.
@@ -172,9 +174,12 @@ class RemoteHost(
             val rpc = JsonRpc(transport)
             rpc.onRequest = request@{ method, params ->
                 if (method == "ping") return@request null
-                val path = inside(params["path"].asString())
+                val asked = params["path"].asString()
+                // These are about the entry of that name, which [below] looks at; all others about what a link leads to.
+                val path = if (method == "rename" || method == "delete" || method.startsWith("git")) inside(asked) else reached(asked)
                 when (method) {
-                    "list" -> fs.list(path).map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
+                    // A search goes through every folder that it is told of, and would fail at one that is refused.
+                    "list" -> fs.list(path).filterNot { it.isLink && fs.leadsOut(root, it.path) }.map { mapOf("name" to it.name, "path" to it.path, "directory" to it.isDirectory) }
                     "read" -> fs.read(path)
                     "readIfText" -> fs.readIfText(path)
                     // Asked for by whoever has the token, but never more than a picture may have.
@@ -192,7 +197,7 @@ class RemoteHost(
                         null
                     }
                     "rename" -> {
-                        fs.rename(below(path), inside(params["to"].asString()))
+                        fs.rename(below(path), below(params["to"].asString()))
                         null
                     }
                     "delete" -> {
@@ -212,7 +217,7 @@ class RemoteHost(
                             val handle = fs.watch(path) { changed -> rpc.notify("changed", mapOf("id" to id, "path" to changed)) }
                             if (handle != null) watches.put(id, handle)?.close()
                         }
-                        if (runCatching { inside(folder) }.isSuccess) folder?.let(watch)
+                        if (runCatching { reached(folder) }.isSuccess) folder?.let(watch)
                         // Git's own folder is above a project that is only a part of its repository.
                         else launch { if (folder != null && folder == git.folder()) watch(folder) }
                     }
@@ -269,7 +274,7 @@ class RemoteHost(
         }
     }
 
-    /** [path] if it is [root] or inside it; else the request fails. */
+    /** [path] if by its text it is [root] or inside it; else the request fails. */
     internal fun inside(path: String?): String {
         if (path == null) throw LspException(INVALID, "No path")
         val slashed = path.replace('\\', '/')
@@ -281,11 +286,22 @@ class RemoteHost(
         return path
     }
 
-    // The project's own folder is served, but it is not the client's to rename or delete.
-    private fun below(path: String): String {
-        inside(path)
-        if (path.replace('\\', '/').trimEnd('/') == base) throw LspException(INVALID, "That is the project itself: $path")
-        return path
+    // [path] if what is there, or would be made there, is in the project.
+    private fun reached(path: String?): String = inside(path).also { stays(it, it) }
+
+    // [path] if its entry is in a folder of the project, whatever that entry links to. The project's
+    // own folder is served, but it is not the client's to rename or delete.
+    private fun below(path: String?): String {
+        val entry = inside(path)
+        if (entry.replace('\\', '/').trimEnd('/') == base) throw LspException(INVALID, "That is the project itself: $path")
+        stays(PathText.parent(entry) ?: root, entry)
+        return entry
+    }
+
+    private fun stays(place: String, asked: String) {
+        if (!fs.leadsOut(root, place)) return
+        log("Refused a path that a link takes out of the project: $asked")
+        throw LspException(INVALID, "A link leads out of the project: $asked")
     }
 
     private companion object {

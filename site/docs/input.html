@@ -9,12 +9,14 @@
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/" aria-current="true">Docs</a>
         <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,28 +53,41 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
+    <main class="docs-main" id="main">
 <h1>Input, actions and popovers</h1>
 <p class="lead">Input goes to the elements of the last painted frame. A handler consumes its
 event unless it calls <code>event.propagate()</code>.</p>
+<p class="version">This page describes <code>main</code>. What is marked <span class="state">on main, not in 0.1.0</span> came after the release. <a href="../downloads/#newer">How to build with main</a>.</p>
 
 <h2 id="pointer">Pointer and touch</h2>
+<p class="since"><code>onDrag</code>, <code>onDragAfterLongPress</code>, <code>pager</code>, <code>zoomPan</code>, <code>standingSheet</code>, <code>onFileDrop</code>, <code>touchOutset</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>onClick</code>, <code>onMouseDown</code>, <code>onMouseUp</code>,
 <code>onMouseMove</code> and <code>onHover</code> take mouse and touch alike. A click needs
 press and release on the same element; while a button is held, moves go to the element it was
@@ -117,6 +136,7 @@ input that far around its box, without moving or drawing anything larger. A gap 
 elements goes to the nearer one, and a neighbour's own box stays the neighbour's.</p>
 
 <h2 id="focus">Focus and keys</h2>
+<p class="since"><code>FocusHandle</code>, <code>containsFocus</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>focusable()</code> makes an element take focus by click and by Tab. Focus rings show
 only when focus came from the keyboard (<code>focusVisible { }</code>, like CSS's
 <code>:focus-visible</code>). <code>onKey("escape") { }</code> is a shortcut for one element;
@@ -141,6 +161,7 @@ focus once, when it appears.</p>
 }</code></pre>
 
 <h2 id="actions">Actions and keymaps</h2>
+<p class="since"><code>onAccessKey</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>Commands are values, as in GPUI. Elements handle them with <code>onAction</code> and name a
 context with <code>keyContext</code>; a <code>Keymap</code> binds keys and key sequences to them,
 optionally only inside a context:</p>
@@ -170,6 +191,7 @@ keymap come first, a key that types into the focused text field is never taken, 
 behind an open dialog gets one.</p>
 
 <h2 id="popovers">Menus, tooltips and dialogs</h2>
+<p class="since"><code>submenu</code>, <code>inert</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>Popovers are drawn above everything, outside the clip of the scroll container their anchor
 is in, and get input first. They are controlled like inputs: shown while <code>open</code> is
 true, closed through <code>onClose</code> on Escape, a press outside or the back gesture. A
@@ -204,7 +226,7 @@ keys.</p>
 in it out of input meanwhile, so that a tap reaches what comes up under it; focus, back and
 screen readers pass it by as well.</p>
 
-<h2 id="screens">Screens and back</h2>
+<h2 id="screens">Screens and back <span class="state">on main, not in 0.1.0</span></h2>
 <p>An app with more than one screen keeps them in a <code>Nav</code>: a stack of plain values,
 an enum entry or a data class with the screen's arguments. A model changes it with
 <code>push</code>, <code>pop</code>, <code>popTo</code>, <code>replace</code> and, for a deep
@@ -268,6 +290,7 @@ or a path, not content: a model whose screens need loading passes its own
 )</code></pre>
 
 <h2 id="scrolling">Scrolling from code</h2>
+<p class="since"><code>reveal</code>, <code>revealOnShow()</code>, <code>lastVisibleIndex</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p>A <code>ScrollHandle</code> kept in a view and given to a container with
 <code>trackScroll(handle)</code> scrolls it (<code>scrollTo</code>,
 <code>scrollToTop</code>, <code>scrollToBottom</code>), or glides to an element inside it:
@@ -282,6 +305,7 @@ it is. A view that reads them renders again as they change: a page number beside
 button back to the newest message.</p>
 
 <h2 id="text">Text entry</h2>
+<p class="since"><code>selectAllOnFocus()</code>, <code>Graphemes</code>: <span class="state">on main, not in 0.1.0</span></p>
 <p><code>textField</code> (and the bare <code>textInput</code>) has selection, the clipboard
 and input methods, whose unfinished text shows in place, on the desktop as on Android. On a
 phone the soft keyboard opens and the field stays in view above it. <code>textArea</code> edits several lines, with the look of a text field: Enter breaks the line and Ctrl+Enter calls

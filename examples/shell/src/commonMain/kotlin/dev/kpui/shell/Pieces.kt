@@ -101,9 +101,9 @@ fun ParentElement.sparkline(values: List<Float>, height: Float, color: Color, mo
     }
 }
 
-/** The picture [source] names, or [name]'s first letter on a colour of its own where there is none. */
-fun ParentElement.picture(system: ShellSystem, source: String, name: String, side: Float): Div {
-    val request = if (source.isEmpty()) null else system.picture(source)
+/** The picture [source] names, which is of that [kind], or [name]'s first letter on a colour of its own where there is none. */
+fun ParentElement.picture(system: ShellSystem, source: String, kind: PictureKind, name: String, side: Float): Div {
+    val request = if (source.isEmpty()) null else system.picture(source, kind)
     if (request != null) return img(request) { size(side.px); flexNone(); fit(ObjectFit.Contain) }
     return div {
         size(side.px); flexNone(); row(); center(); drop(side / 3f)
