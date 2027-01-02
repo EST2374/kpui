@@ -76,7 +76,7 @@ class NativeTextTest {
     fun aHeartIsAlsoFoundInColour() {
         val heart = 0x2764
         val picture = fonts.emoji(regular, heart) ?: return // no emoji font on this machine
-        println("DIAG emoji font ${fonts.face(picture).file} color ${fonts.face(picture).color} covers ${fonts.covers(picture, heart)} k ${fonts.covers(picture, 'k'.code)} regular ${fonts.face(regular).file}")
+        println("DIAG emoji font ${fonts.face(picture).file} color ${fonts.face(picture).color} covers ${fonts.covers(picture, heart)} ${"kK1ßжא中ก".map { "$it ${fonts.covers(picture, it.code)}" }} regular ${fonts.face(regular).file}")
         assertTrue(fonts.face(picture).color)
         assertTrue(fonts.covers(picture, heart))
         assertEquals(null, fonts.emoji(regular, 'k'.code))
