@@ -80,7 +80,7 @@ class MessagesSearchTest {
         model.search("no such words")
         window.advance(SEARCH_DELAY_MILLIS)
         window.renderFrame()
-        assertTrue(window.shows("No message holds “no such words”."))
+        assertTrue(window.shows("No message matches."))
 
         // An empty field shows the conversations again.
         model.search("")

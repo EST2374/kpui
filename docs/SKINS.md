@@ -1,11 +1,19 @@
 # Skins: another look for an app, as data
 
 A designer can give one of the apps another look and another arrangement, and its user picks it
-while the app runs. What the app does stays the same. The calculator is the first app with skins
-(a prototype of December 2026); the code is in `examples/apps`, the folder `skin/` and
-`calculator/CalculatorSkins.kt`.
+while the app runs. What the app does stays the same. The engine is the module `kpui-skin`, and four
+apps are on it: the calculator, the phone, the notes and the launcher (`examples/apps`,
+`calculator/CalculatorSkins.kt`, `phone/PhoneSkins.kt`, `notes/NotesSkins.kt` and `launcher/LauncherSkins.kt`).
 
-![The calculator's own look, its three skins and the page they are chosen on](images/calculator-skins.png)
+![The calculator's own look, its four skins and the page they are chosen on](images/calculator-skins.png)
+
+![The calculator's other screens: the scientific keys, the converter and the programmer's mode in the skin Pocket, the history in Till roll, the scientific keys in groups in Numpad, and Pocket with the phone on its side](images/calculator-skins-modes.png)
+
+![The phone's own look and its skins Paper, Handset and Board: the dial pad above, a call below](images/phone-skins.png)
+
+![The notes' own look and its skins Paper, Dock and Index: the list above, an open note below](images/notes-skins.png)
+
+![The launcher's own look and its skins Paper, Rail and Mono: the home screen above, all apps below](images/launcher-skins.png)
 
 A skin is a JSON file. There is no code in it, no address and no file name, so a skin from a
 stranger can look bad at worst, and the validator keeps it from being unusable.
@@ -19,33 +27,53 @@ before, a skin does not.
 | Layer | In the calculator | Who may change it |
 | --- | --- | --- |
 | **Core**: state and actions | `CalculatorModel`: `expression`, `history`, `press("=")`. It knows nothing of skins | The app |
-| **Contract**: names for what is shown | `CalculatorContract`: slots (`keypad.equals`), roles (`digit`, `operator`), regions, limits | The app, with a version |
-| **Skin**: the look | A manifest: colours, corners, font, icons, arrangement | Anybody |
+| **Contract**: names for what is shown | `CalculatorContract`: slots (`keypad.equals`), each with a role, a sign and the words for a screen reader | The app, with a version |
+| **Skin**: the look | A manifest: colours, styles, icons, arrangement | Anybody |
 
-The view stands between them. It walks through the skin's grid, asks the contract for each slot and
-draws the app's own key there with the app's own handler. So a skin can never name an action, only a
-place for a slot.
+The app says once what each slot shows and does, and the engine draws the whole screen from the
+skin's arrangement:
 
-What belongs to the app and is in no manifest:
+```kotlin
+private val basic = CalculatorContract.basic.bind {
+    result shows { model.preview.orEmpty() }
+    historyButton does { model.historyOpen = !model.historyOpen }
+    primary draws { look -> expression(look) }
+}
 
-- **The sign on a key and what a screen reader says.** A skin that could write "+" on the minus key
-  would change what the app does.
-- **The way out.** The button that opens the choice of skins is placed by the app, in every skin.
-- **The panels of the modes.** Converter, programmer's mode and history take a skin's colours and
-  corners and keep the app's arrangement.
+override fun render() = surface(look) { col(); skinned(basic, look.worn) }
+```
 
-## How it fits into kpui
+`bind` fails when a slot was forgotten, and names it. A skin can never name an action, only a place
+for a slot, and the signs and a screen reader's words belong to the app: a skin that could write
+"+" on the minus key would change what the app does.
 
-- `SkinChoice` is an `Entity` of its own beside the model. `current` is `state`, so views that read
-  it render again when it changes, and nothing else has to be told.
-- `SkinThemes` is a `Themes` whose `current` is the skin's theme. `surface(look)` gives it to
-  everything inside: menus, dialogs, the feedback form. Without a skin it returns the app's own theme
-  object, so the app looks as it did, pixel for pixel.
-- What a theme cannot say, the look of a role and the grid, the view reads from
-  `skins.current`. `Skin.look(role, theme)` decides every value, for the view *and* for the validator:
-  what was measured is what is drawn.
-- What a skin leaves out is `null` and means "as the app has it". The app's own look is the skin that
-  says nothing, and a fallback is a part left out. There is no second code path for it.
+**The app's own look is a manifest as well**, in the same format (`OWN_LOOK`). Whatever a skin leaves
+out, and whatever is wrong in one, comes from there, so there is no second code path for it.
+
+### The kinds of slot
+
+| Kind | What it is | In the calculator |
+| --- | --- | --- |
+| `value` | A line of text. One too long ends in an ellipsis; one that is wrong looks like it | `display.result` |
+| `action` | A button, with a sign or an icon | `keypad.equals`, `tools.backspace` |
+| `toggle` | A button that is on or off | `tools.history` |
+| `area` | A part the app draws itself, in the look it is given | `display.primary`, `history.list` |
+
+The app says more about a slot where it has to, and a skin need not know:
+
+- **Colours that no skin changes**, and a button to keep away from: a phone's answer key is green and
+  never within 24 pixels of the one that declines.
+- **A word** besides the sign or the icon: "Mute" under the microphone, "ABC" on the 2. The app writes
+  it, and may write another as things change ("Galaxy Buds" in place of "Speaker"). The skin says
+  where it goes, or leaves it out. A screen reader has the button's name in any case.
+- **Not always there.** A button that is not there leaves its place empty, so that nothing around it
+  moves. A few slots give up their room (`dial.sim` on a phone with one SIM): those are listed below.
+- **One part for many keys.** `science.keys` shows the scientific keys in groups, one row at a time. An
+  arrangement has either that part or each of its keys in a place of its own.
+- **Parts inside a part.** An area may have roles of its own for what the app draws in it, as the cards in the
+  list of the notes. A skin styles them like any other, and the validator reads them on each other.
+- **In place of another.** With a second call, "Merge" is where "Add call" was. A skin arranges the
+  one that is always there, and the other comes by itself.
 
 ## The manifest
 
@@ -58,81 +86,300 @@ What belongs to the app and is in no manifest:
   "name": "Pocket",
   "author": "Somebody",
   "version": 1,
-  "colors": {
-    "light": { "window": "#f4f4f2", "accent": "#246f45" },
-    "dark": { "window": "#1e1c1b", "accent": "#f2c230", "onAccent": "#1e1c1b" }
+  "tokens": {
+    "colors": {
+      "light": { "window": "#f4f4f2", "accent": "#246f45", "onAccent": "#ffffff", "glass": "#b9c2a8", "ink": "#1d2118" },
+      "dark": { "window": "#1e1c1b", "accent": "#f2c230", "onAccent": "#1e1c1b", "glass": "#b9c2a8", "ink": "#1d2118" }
+    },
+    "sizes": { "gap": 8, "edge": 14, "key": 28 },
+    "icons": { "tools.backspace": "M8.5 5.5H20v13H8.5L3 12z" },
+    "corners": "round",
+    "font": "sans"
   },
-  "shape": { "corners": "round", "radius": 28, "gap": 8 },
-  "type": { "family": "sans" },
-  "roles": {
-    "operator": { "fill": "#6b4a35", "text": "#ffffff", "size": 28 },
-    "display": { "fill": "#b9c2a8", "text": "#1d2118" },
-    "preview": { "text": "#3f4638" }
+  "styles": {
+    "glass":    { "fill": "glass", "radius": 10 },
+    "display":  { "text": "ink", "size": 44, "font": "mono" },
+    "result":   { "text": "ink", "size": 24, "font": "mono" },
+    "digit":    { "radius": "key" },
+    "operator": { "fill": "#6b4a35", "text": "#ffffff", "radius": "key" },
+    "equals":   { "radius": "key", "weight": "bold" }
   },
-  "icons": { "tools.backspace": "M8.5 5.5H20v13H8.5L3 12z" },
-  "layout": {
-    "regions": ["display", "tools", "keypad"],
-    "share": 2.1,
-    "grid": [
-      ["keypad.clear",   "keypad.brackets", "keypad.percent", "keypad.sign"],
-      ["keypad.digit.7", "keypad.digit.8",  "keypad.digit.9", "keypad.divide"],
-      ["keypad.digit.4", "keypad.digit.5",  "keypad.digit.6", "keypad.times"],
-      ["keypad.digit.1", "keypad.digit.2",  "keypad.digit.3", "keypad.minus"],
-      ["keypad.digit.0", "keypad.digit.0",  "keypad.point",   "keypad.plus"],
-      ["keypad.equals",  "keypad.equals",   "keypad.equals",  "keypad.equals"]
-    ]
+  "screens": {
+    "basic": [{ "root": {
+      "column": [
+        { "column": [{ "slot": "display.primary", "weight": 1 }, { "slot": "display.result" }], "style": "glass", "pad": [8, 16], "weight": 1 },
+        { "row": [
+          { "slot": "tools.history" }, { "slot": "tools.converter" }, { "slot": "tools.programmer" }, { "slot": "tools.scientific" },
+          { "space": 1 }, { "slot": "tools.feedback" }, { "slot": "tools.look" }
+        ] },
+        { "grid": [
+          ["keypad.clear",   "keypad.brackets", "keypad.percent", "tools.backspace"],
+          ["keypad.digit.7", "keypad.digit.8",  "keypad.digit.9", "keypad.divide"],
+          ["keypad.digit.4", "keypad.digit.5",  "keypad.digit.6", "keypad.times"],
+          ["keypad.digit.1", "keypad.digit.2",  "keypad.digit.3", "keypad.minus"],
+          ["keypad.sign",    "keypad.digit.0",  "keypad.point",   "keypad.plus"],
+          ["keypad.equals",  "keypad.equals",   "keypad.equals",  "keypad.equals"]
+        ], "gap": "gap", "weight": 2.3 }
+      ],
+      "gap": "gap", "pad": "edge"
+    } }]
   }
 }
 ```
 
-Only `format`, `app`, `contract`, `id` and `name` are needed. `version` counts up with every change that is
-given to others. `layout` is stage 2, everything before it
-stage 1.
+Only `format`, `app`, `contract`, `id` and `name` are needed. `version` counts up with every change
+that is given to others. Without `screens` a skin is **stage 1**, other colours and shapes on the
+app's own arrangement; with it, **stage 2**.
+
+**`tokens`** are named once and used in many places.
 
 | Part | Values |
 | --- | --- |
-| `colors` | `window`, `surface`, `text`, `textMuted`, `accent`, `onAccent`, `danger`, each `#rrggbb` without transparency. With one of `light` and `dark` only, it holds in both modes. Pressed surfaces, borders and the like are worked out |
-| `shape` | `corners`: `round`, `drop`, `pill`, `square`, `leaf`; `radius` 0 to 40; `gap` 2 to 16 |
-| `type` | `family`: `sans`, `serif`, `mono` |
-| `roles` | `digit`, `operator`, `clear`, `equals`, `function`, `display`, `preview`; each with `fill` and `text` (a colour or the name of one above), `size`, `weight` (`light` to `bold`), `radius`, `corners`. `preview`, the result under what is typed, lies on `display` and has no `fill` |
-| `icons` | SVG path data on a grid of 24 × 24, for `tools.history`, `tools.converter`, `tools.programmer`, `tools.scientific`, `tools.backspace` |
-| `layout` | `regions` from the top down; `share`, the keys' height where the display has 1 (1.2 to 2.2); `grid`, where a name in neighbouring cells is one key over all of them and `null` an empty cell |
+| `colors` | `#rrggbb` without transparency. `window`, `surface`, `text`, `textMuted`, `accent`, `onAccent` and `danger` are the theme's and colour the app's menus and dialogs too; any other name is the skin's own. What is left out of the seven, and pressed surfaces, borders and the like, is worked out. With one of `light` and `dark` only, it holds in both modes |
+| `sizes` | Numbers of pixels by name |
+| `icons` | SVG path data on a grid of 24 × 24, by the slot whose icon it is |
+| `corners` | `round`, `drop`, `pill`, `square`, `leaf` |
+| `font` | `sans`, `serif`, `mono` |
 
-JSON and not TOML: the apps have a reader for JSON, and TOML would be a new dependency.
-The Kotlin side is `Skin`, `RoleStyle`, `SkinLayout` and `GridSlot` in `Skin.kt`.
+**`styles`** say how the slots of a role look, and the skin's own boxes by names of its own. Each has
+`fill` (`"none"` for none), `text` and `border`, a colour or the name of one; `size` and `radius`, a
+number or the name of one; `weight` (`light`, `normal`, `medium`, `semibold`, `bold`); `font`,
+`corners`; and `align` (`start`, `center`, `end`). What a style leaves out is as the app has it.
+The buttons have some more:
+
+| Field | Values |
+| --- | --- |
+| `face` | The size of the part that has the colour, with the sign in the middle: a round key of 64 with its word under it. `"none"`: the whole slot is the button |
+| `word` | `under` or `beside` the sign, or `none` |
+| `fillOn`, `textOn` | The colours of a toggle that is on. Without them it has the accent's |
+| `stroke` | How thick the lines of its icon are |
+
+`"floats": true`, for a button or a box, draws the fine edge and the low shadow of what lies over a page, in
+place of a `border`.
+
+**On the wallpaper.** The launcher lies on a picture of its user's. A skin covers it with a `fill` for `home` and
+`drawer`, or lets it show (`"none"`), and has two things more for that:
+
+- **Three colours that go by what is behind them**: `ink`, white on a dark wallpaper and nearly black on a light
+  one; `inkMuted`, a little paler; and `veil`, the other way round, for what `ink` is read on.
+- **`alpha`**, from 0.05 to 1: how much of what is behind it a `fill` covers. Two numbers, `[0.16, 0.32]`, are
+  for a dark wallpaper and for a light one. A style with a `fill` of its own and no `alpha` is solid.
+
+Nobody can measure a word on a picture beforehand. So a colour of the skin's own is checked as it is drawn there,
+and is black or white where it could not be read. What a skin covers is measured like everywhere else.
+
+The word itself has a role of its own for its colour and size (`caption`, `letters`, `callWord`).
+Where a skin leaves the arrangement to the app, `face`, `word` and the button's shape come with the
+app's arrangement as soon as it stands in for the skin's own, and the `align` of a line with them: a
+round key needs the room it was made for.
+
+**`screens`** have a list of arrangements for each screen: one without `when`, one with
+`"when": "wide"` for a window wider than it is high, if the app has such a one, and one with
+`"when": "short"` for an upright one lower than 700 pixels (790 while something is there that is not
+always, such as a second call). A skin without a short one is measured with its usual one on the
+smallest phone. A list or a page scrolls, so its usual arrangement is for a window of every shape, and two
+more are possible: `"when": "low"`, while the keyboard leaves less than 240 pixels of a phone on its side and
+only what is typed with has to be there, and `"when": "beside"`, for a list in the narrow half of a tablet. A
+skin without them gets the app's there. An arrangement may have `styles` of its own beside its `root`, by the same names and with the same
+fields. They go over the skin's and hold in that arrangement only: smaller signs where there are
+more keys.
+
+An arrangement is made of six things:
+
+| Part | What it is |
+| --- | --- |
+| `{ "column": [...] }`, `{ "row": [...] }` | A box with others in it; may have `gap`, `pad` and a `style` |
+| `{ "grid": [[...], ...] }` | Cells of the same size. A name in neighbouring cells is one slot over all of them, `null` an empty cell; may have `gap` and `pad` |
+| `{ "slot": "..." }` | The place of a slot. Each is there once |
+| `{ "page": "...", "top": {...}, "bottom": {...} }` | The place of an area that scrolls, and boxes that lie over its upper and its lower end |
+| `{ "space": 1 }` | Nothing, with a weight |
+
+A `weight` is a part's share of the room along its box; without one it takes what it needs. `pad` is
+one number, `[top and bottom, sides]`, or `[top, right, bottom, left]`. A slot, a box and a grid may
+have a `width` and a `height` in pixels instead of a share.
+
+A `page` runs on under what lies over it, and behind the phone's status bar where it is at the top of the
+screen. `top` and `bottom` are parts like any other, each with a `height`; the content begins and ends clear
+of them, and can be touched between what is in them. A button there needs a fill, its own or that of a box
+around it, since words pass below. A line of text in `top` without one goes up with the content. A skin that
+wants fixed bars does without `page`: a column with the bar, the area with a `weight`, and the next bar.
+
+An area whose content may stand in columns has them from `"columns": 2` beside its `slot` or `page`.
+
+### What the calculator has
+
+Six screens. A skin may arrange any of them; the others keep the app's arrangement, in the skin's
+colours, corners and sizes.
+
+| Screen | When it is seen | Arrangements besides the usual one |
+| --- | --- | --- |
+| `basic` | What the calculator opens with, on a phone held upright | |
+| `scientific` | The same with the scientific keys | `short` |
+| `sideways` | The phone on its side, always with the scientific keys. Its usual arrangement is for a wide window | |
+| `history` | All that was calculated | `wide` |
+| `converter` | Units: 2.5 km in miles | `short`, `wide` |
+| `programmer` | Whole numbers in four bases | `wide` |
+
+What is on them, by role:
+
+| Role | Slots | Where |
+| --- | --- | --- |
+| `display` | `display.primary`, what is typed | `basic`, `scientific`, `sideways`, `history` |
+| | `convert.value`, the number to convert | `converter` |
+| | `programmer.typed` | `programmer` |
+| `result` | `display.result` | With `display.primary` |
+| | `convert.result` | `converter` |
+| `note` | `display.angle`: "DEG" while angles are in degrees. May be left out, and gives up its room | `scientific`, `sideways`, `history` |
+| `history` | `history.list`, the last calculations above what is typed. May be left out: the history has a page | `basic` |
+| | `history.page`, with the button that clears it | `history` |
+| `tool` | `tools.history`, `tools.converter`, `tools.programmer`, `tools.backspace`, `tools.feedback` | All |
+| | `tools.scientific` | All but `sideways` and `programmer` |
+| | `tools.look`, the way to another skin | `basic`, `scientific`, `sideways`, `history` |
+| `digit` | `keypad.digit.0` to `keypad.digit.9`, `keypad.sign` | All but `history` |
+| | `keypad.point` | The same without `programmer` |
+| | `keypad.hex.a` to `keypad.hex.f` | `programmer` |
+| `operator` | `keypad.divide`, `keypad.times`, `keypad.minus`, `keypad.plus` | All but `history`. The converter does without, so a skin may leave them out there |
+| | `keypad.brackets`, `keypad.percent` | The same without `programmer` |
+| `clear` | `keypad.clear` | All but `history` |
+| `equals` | `keypad.equals` | All but `history`. May be left out in `converter` |
+| `function` | `keypad.second`, `keypad.hyp`, `keypad.angle`, `keypad.pi`, `keypad.e`, `keypad.rand`, `keypad.sin`, `keypad.cos`, `keypad.tan`, `keypad.ln`, `keypad.log`, `keypad.log2`, `keypad.square`, `keypad.power`, `keypad.root`, `keypad.cbrt`, `keypad.inverse`, `keypad.abs`, `keypad.factorial`, `keypad.ncr`, `keypad.npr`, `keypad.mod`, `keypad.powe`, `keypad.pow10` | `scientific`, `sideways` |
+| | `keypad.and`, `keypad.or`, `keypad.xor`, `keypad.not`, `keypad.shl`, `keypad.shr`, `keypad.mod` | `programmer` |
+| `choices` | `science.keys`, all 24 scientific keys in groups, in place of the single ones | `scientific`, `sideways` |
+| | `convert.categories`: length, mass, ... | `converter` |
+| `chip` | None: one of the choices in those two, with `fillOn` and `textOn` for the chosen one | |
+| `unit` | `convert.from`, `convert.to`. A tap opens a menu | `converter` |
+| `swap` | `convert.swap` | `converter` |
+| `base` | `programmer.hex`, `programmer.dec`, `programmer.oct`, `programmer.bin`: the value in each base, with `fillOn` and `textOn` for the one that is typed in | `programmer` |
+
+### What the phone has
+
+Four screens: `pad`, the dial pad; `incoming`, a call that rings; `ongoing`, one that goes on; and
+`tones`, the same with the keypad open. The tabs under the dial pad take 56 pixels from it. The lists
+of calls and contacts keep the app's arrangement, in the skin's colours.
+
+| Role | Slots |
+| --- | --- |
+| `suggestion` | `dial.suggestions`, the contacts that go with the digits so far. They scroll in what room they get |
+| `number` | `dial.number`, what is dialed |
+| `key` | `dial.key.0` to `dial.key.9`; `letters` is the role of the "ABC" on them |
+| `sign` | `dial.key.star`, `dial.key.hash` |
+| `sim` | `dial.sim`, which SIM the call goes with. Gives up its room on a phone with one |
+| `callKey` | `dial.call`; `callWord` is the role of its "Call". Its colours are those of every key that calls, in the lists too |
+| `tool` | `dial.backspace` |
+| `portrait` | `call.portrait`, the picture of who it is. The only one a skin may leave out |
+| `name` | `call.name` |
+| `about` | `call.number`, which gives up its room while the number is all that is known, and `call.status`: "Incoming call", "0:42" |
+| `hint` | `call.hint`: "Answering puts Ben on hold". Gives up its room |
+| `party` | `call.parties`, the other call or the people of a conference. Gives up its room, and scrolls where it gets too little |
+| `answer` | `call.accept`, `call.decline`. Green and red in every skin, and at least 24 pixels apart |
+| `toggle` | `call.mute`, `call.keypad`, `call.audio`, `call.add`, `call.hold` |
+| `end` | `call.end`. Red in every skin |
+| `caption` | None: the words of the buttons of a call |
+| `typed` | `call.typed`, the tones sent |
+| `tone` | `call.tone.0` to `call.tone.9`, `call.tone.star`, `call.tone.hash` |
+| `quiet` | `call.keypad-close` |
+
+Two come by themselves with a second call and are named in no arrangement: `call.merge` where
+`call.add` is, `call.swap` where `call.hold` is.
+
+Some buttons have more than one icon, and a skin may bring each: `call.mute.on` for a microphone that
+is off, `call.audio.ear`, `call.audio.headphones` and `call.audio.bluetooth` for where the call is heard.
+
+The way to another skin is the button "Look" over the recent calls and the contacts. It is the app's
+own, so no skin can lose it. In the app's own look a call is always dark; a skin says for itself.
+
+### What the notes have
+
+Three screens: `list`, all notes; `note`, one that is written on; and `reading`, the same formatted. All three
+scroll. The trash, the account and the slides keep the app's arrangement, in the skin's colours.
+
+| Role | Slots | Where |
+| --- | --- | --- |
+| `title` | `list.title` | `list` |
+| `tool` | `list.trash`, `list.menu`, which has the way to another skin in it, and `list.feedback` | `list` |
+| | `note.back`, `note.mode` between reading and writing, `note.pin`, `note.share`, `note.menu` | `note`, `reading` |
+| `search` | `list.search`. Needed while the keyboard is open | `list` |
+| `list` | `list.notes`, in up to three `columns`. Needed while the keyboard is open | `list` |
+| `heading`, `card`, `cardText` | None: "Pinned" over some notes, a note with its title, and the lines of it | In `list.notes` |
+| `new` | `list.new`; `newWord` is the role of its "New note" | `list` |
+| `page` | `note.page`, with the size of its text. Needed while the keyboard is open | `note`, `reading` |
+| `pageTitle` | None: the title of the note | In `note.page` |
+| `insert` | `note.insert`, which opens what can be put into the note. Needed while the keyboard is open | `note` |
+| `checklist` | `note.checklist`; `checklistWord` is the role of its word. Needed while the keyboard is open | `note` |
+| `edited` | `note.edited`, when the note was changed last | `note`, `reading` |
+
+`note.back` gives up its room where the list is beside the note, and `note.share` where there is no other app to
+share with. Two buttons have another icon at times:
+`note.mode.write` while the note is read, `note.insert.open` while its choices are open.
+
+A note may have a colour, which its user gave it. It goes before whatever the skin has behind a card or the
+page, and words that could not be read on it are black or white there.
+
+### What the launcher has
+
+Three screens: `home`; `edit`, the same while it is arranged, after a long press on a free place; and `drawer`, all
+apps. The settings, the kids mode and the choice of a widget keep the app's arrangement, in the skin's colours.
+
+| Role | Slots | Where |
+| --- | --- | --- |
+| `home`, `drawer` | None: what is behind the home screen and behind all apps. Without a `fill` it is the wallpaper | |
+| `pages` | `home.pages`, the pages with the apps, the folders, the clock and the widgets: at least 260 × 180, and 320 high on an upright phone | `home`, `edit` |
+| `clock`, `date`, `label`, `folder`, `badge` | None: the clock and the day under it, the name under an app, a folder, and the number on an app | In `home.pages`; `label`, `folder` and `badge` in `drawer.apps` too |
+| `dots` | `home.dots` and `drawer.dots`, which page is shown | All three |
+| `apps` | `home.apps`, which opens all apps; `appsWord` is the role of its word | `home` |
+| `dock` | `home.dock`. With `"columns": 1` its apps are below each other | `home`, `edit` |
+| `edit` | `edit.wallpaper`, `edit.add-page`, `edit.widgets`, `edit.remove-page`, `edit.settings`, `edit.done`; `editWord` is the role of their words, which may take two lines | `edit` |
+| `search` | `drawer.search`. Needed while the keyboard is open | `drawer` |
+| `result` | `drawer.results`, what the search finds besides apps. Needed while the keyboard is open | `drawer` |
+| `tab` | `drawer.tabs`, the user's own apps or those of the work profile | `drawer` |
+| `drawerApps` | `drawer.apps`, in up to six `columns`. With one or two they are lines, with the name beside the icon. Needed while the keyboard is open | `drawer` |
+| `panel` | None: the card of an open folder | |
+
+Not always there, and then without room: both rows of dots with a single page, the dock where its user turned it
+off, the results, and the tabs without a work profile. In the edit mode the dots are there at all times.
+
+`home` and `edit` have a usual arrangement and a `wide` one, `drawer` a usual one and a `low` one. The user may have
+chosen to have the search field at the foot. That holds in the launcher's own arrangement (`drawerFoot`, which a skin
+may have as well); a skin that arranges `drawer` and not `drawerFoot` has the field where it puts it.
+
+What a finger does is the same in every skin, wherever the parts are: a swipe turns the page or opens all apps, a
+long press arranges, an app is dragged into the dock. How many rows and columns the pages have is the user's
+choice, and the icons are of the shape the user set.
+
+JSON and not TOML: it is read with kotlinx.serialization, which the apps have already.
 
 ## The validator
 
 `SkinValidator(contract).check(text)` never throws. It gives back a `SkinCheck`: the skin with
-every faulty part left out, and the issues, each with its path (`roles.digit.size`).
+every faulty part left to the app's own look, and the issues, each with its path
+(`styles.digit.size`).
 
 | Found | What falls back |
 | --- | --- |
-| No JSON, another app, a newer contract or format, more than 64 KB | Everything; there is no skin |
-| A wrong type, an unknown role or icon, a number out of its range | That value |
-| An icon that is no path or leaves its button | That icon |
-| Contrast under 4.5:1 (3:1 from 24 px on, but not for the display, whose text shrinks), measured for every text in both modes | All colours: a mix of two palettes is nobody's design |
-| A key missing, unknown, in two places or no rectangle; a region missing | The arrangement |
-| Keys under 44 × 44 on a phone of 360 × 640 | The arrangement and the gap |
-| A sign wider than its key there | The sizes and the font |
+| No JSON, another app, a newer contract or format, more than 64 KB | Everything |
+| A wrong type, an unknown role (or style of an arrangement) or icon, a number out of its range | That value |
+| Contrast under 4.5:1 (3:1 from 24 px on), of every text with what is behind it where it lies, in both modes | All colours and styles: a mix of two palettes is nobody's design |
+| A required slot missing, one unknown or there twice, one that is no rectangle in a grid | The arrangement of that screen |
+| On a phone of 360 × 640, upright and on its side where there is an arrangement for that, with everything there that comes and goes, and at 700 and 790 pixels of height where there is a short arrangement: a button under 44 × 44 or smaller than its sign, an area without the room it needs, slots over each other or off the screen, two that have to be apart | The arrangement of that screen; where it is the app's own, the styles |
+| The same for a screen that scrolls, upright, on its side, and on the 360 × 240 that a keyboard leaves if it is typed on: also a button over a page with nothing behind it | The same |
 | An unknown field | Nothing; it is a note for the designer |
 
-What is left is measured once more, so a skin that comes out can be used. There are two ways to
+The sizes are measured on a real layout: kpui lays the screen out, out of sight, with the same engine
+that the app uses. Text is measured by a rule of thumb and not with a font, so that a skin passes or
+fails on every system alike.
+
+What is left is checked once more, so a skin that comes out can be used. There are two ways to
 use the result: a skin that is **offered to others** has to be clean (`isClean`), a skin that is
 **there already**, perhaps from before an update, is shown with what is left of it.
-
-On its side the calculator uses a skin's grid only when it has no more rows than its own (five),
-as the screen has no room for a sixth. The sizes on a phone lying on its side and with the
-scientific keys open are not measured by the validator; there the app's own keys are under 44 px on
-the smallest phones already.
 
 ## Switching while it runs
 
 1. A tap on a picture calls `skins.choose(skin)`: one assignment, kept in the app's settings.
-2. The view read `skins.current`, so it renders again, with another theme and another grid.
-3. The view object, the model and the ids (`key-7`) are the same. The expression, the caret, the
-   history, an open mode and the keyboard's focus were never touched, so nothing has to be saved or
-   brought back.
+2. The view read `skins.current`, so it renders again, with another theme and another arrangement.
+3. The model knows nothing of it, so the expression, the caret and the history were never touched. And
+   each slot keeps its `ElementState` wherever the skin puts it, since its identity counts from the view
+   and not from the boxes around it (`Div.movableId`): a list is still scrolled to where it was, and
+   the focus stays.
 
 For a designer the file is followed while it is edited, and what is wrong is printed:
 
@@ -140,7 +387,41 @@ For a designer the file is followed while it is edited, and what is wrong is pri
 ./gradlew :examples:desktop:run --args="--app=calculator --skin=/path/to/my-skin.json"
 ```
 
+(`--app=phone`, `--app=notes` or `--app=launcher` for one of theirs.)
+
 A file caught halfway through saving is no skin, and the last good one stays.
+
+## A skin from a file
+
+"From a file" on the page with the skins asks for a manifest. On the desktop and in the browser one can
+be dropped onto each of the apps too. On Android all of them are offered ("Skin for kpui
+Calculator") where another app opens or shares a JSON file. All of them lead to the same question:
+
+- **A clean skin** is shown in small with its name and author, and "Add" keeps it and wears it. With the
+  `id` of a skin the user has already it takes that one's place, and the page says which version goes
+  and which comes. The ids of the skins that come with the app cannot be taken.
+- **A skin with a fault** is not added. Its user reads that, and can copy the list of issues for
+  whoever made it. One for a newer contract or format asks for an update of the app instead.
+
+![A calculator skin from a file, the same among the others, one with a fault, and one for the phone](images/skin-from-a-file.png)
+
+The manifest is kept in the app's settings (`skin-files`), not in a folder: it is a few kilobytes, and
+the settings are there on every platform. It is the whole manifest, with what this version does not
+know, and it is checked again whenever the app starts, which takes a few milliseconds. Of those that
+are not worn that waits until the page opens. Up to 24 fit. A user's own skin can be removed on the same
+page, with "Undo" until the page closes.
+
+## An app gets skins
+
+1. Write its contract, an `object` of `SkinContract` with the slots of a screen and the app's own look as
+   a manifest (`CalculatorContract`).
+2. `bind` the slots to the model, and draw `skinned(screen, themes.worn)` in `surface(themes)` with
+   `SkinThemes(host, themes)`. An app that is nothing but its slots can be a `SkinnedScreen`.
+3. Compare its pictures with those from before: nothing may have changed.
+4. Put a button for `tools.look` or its like into the contract, and behind it `skins.open()` and
+   `skinSheet(themes, screen)`. With several screens, all of them are shown of a skin that is offered.
+5. For skins from files: `onFileDrop { event -> event.files.firstOrNull()?.let(skins::offer) }` at the
+   root, and on Android the two intent filters of `CalculatorActivity` with `offerSkin` (`SkinFiles.kt`).
 
 ## What comes next
 
@@ -150,28 +431,44 @@ Each step is a branch of its own and leaves the app working.
   calculator without a skin is the same pixel for pixel.
 - [x] **SK2 Validator.** Types, ranges, contrast, fallback per part. *Done when* no text makes it
   throw and the skins that come with the app are clean.
-- [x] **SK3 Stage 2.** Grid, regions, touch targets. *Done when* every key of every skin is there and
-  at least 44 px on 360 × 640, measured on what is painted.
+- [x] **SK3 Stage 2.** The whole screen from a skin's arrangement: columns, rows, grids. *Done when* every
+  key of every skin is there and at least 44 px on 360 × 640, measured on what is painted.
 - [x] **SK4 Switching and live reload.** *Done when* a switch in the middle of a calculation loses
   nothing.
-- [ ] **SK5 On a phone.** The three skins on a real phone in both directions, with a large font
-  and with TalkBack.
-  - Done on 2026-12-31 on a Galaxy S24 Ultra (Android 17, debug build of the calculator): every skin
-    upright and sideways, light and dark, at font scale 1.3 (large signs hardly grow there, as
-    Android wants it; small text does), a switch in the middle of a calculation, the choice kept
-    after the process was killed. The labels a screen reader gets were read from the accessibility
-    tree, which showed a bug of kpui, now fixed (FEEDBACK.md 275).
-  - Open: TalkBack itself, turned on and listened to. And three stalls of 1 to 3 seconds within 14
-    seconds (choosing Numpad, turning the phone, opening the choice), seen in one process and in
-    none of the turns and switches repeated afterwards: the cause is not known, and the release
-    build was not measured.
-- [ ] **SK6 A skin from a file.** "Add a skin" in the choice: pick a file, see its issues, keep it in
-  the app's own folder. Only clean ones are taken; a skin can be removed again.
-- [ ] **SK7 A second app.** The phone's dial pad and call page. This decides what of `skin/` is
-  general. *New there:* slots that may not be moved or recoloured freely (`call.accept` and
-  `call.decline` need a fixed order and colours that cannot be mistaken), and slots that come and go.
-- [ ] **SK8 Into kpui.** Once two apps use it: `skin/` into a module of its own, with the public
-  contrast function that kpui lacks (FEEDBACK.md 273).
+- [x] **SK8 Into kpui.** The engine is the module `kpui-skin`. It is not published yet. Its API waited for
+  the second app, which has changed it; publishing it is a step of its own now.
+- [x] **SK7 A second app.** The phone's dial pad and call page, with the skins Paper, Handset and
+  Board. *New there:* colours that no skin changes and room between two buttons, buttons with a word,
+  slots that come and go or take another's place, an arrangement for short screens. *Done when* every
+  skin dials, answers and hangs up alike on 360 × 640, and a switch during a call loses nothing.
+- [x] **SK12 The whole calculator.** The scientific keys, the phone on its side, the history, the
+  converter and the programmer's mode as screens that skins may arrange too. *New there:* styles of one
+  arrangement, a part that stands for many keys, screens that are only ever wide. *Done when* every skin
+  does the same in every mode, and every key is at least 44 px on 360 × 640, upright and on its side.
+- [x] **SK13 The notes.** The list, an open note to write and one to read, with the skins Paper, Dock and
+  Index. *New there:* pages that run on under what lies over them, columns, arrangements for an open keyboard
+  and for half of a tablet, menus that hang from a button wherever it is, a colour of the user's that goes
+  before the skin's. *Done when* the notes without a skin look as before, every skin writes, ticks, pins and
+  reads alike, and a switch in the middle of a word keeps the caret.
+- [x] **SK14 The launcher.** The home screen, the same while it is arranged, and all apps, with the skins Paper,
+  Rail and Mono. *New there:* screens on a wallpaper, fills that let it through, colours that go by it, boxes that
+  are known before the layout for what is ordered by numbers, words of two lines. *Done when* the launcher without
+  a skin looks as before, every skin opens, searches, arranges and turns pages alike, and a switch keeps the page,
+  the open drawer and what was typed in it.
+- [ ] **SK5 On a phone.** The skins on a real phone, with a large font and with TalkBack.
+  - On a Galaxy S24 on 2027-01-02: the calculator, the phone, the notes and the launcher in every skin,
+    upright and on their side, with the system's large font, in dark mode. All that was tried did the same
+    in each, nothing was cut off, a switch took at most 33 ms, and the slowest frame, the launcher's drawer
+    opening in Rail, 36 ms. Three things were wrong there that no picture had shown, and are mended: Rail's
+    buttons while the home screen is arranged were lost on a busy wallpaper, a line of the drawer took the
+    finger only as high as its icon, and Pocket's keys for programmers had odd sizes.
+  - *Open:* TalkBack, turned on and listened to, light mode, and the phone's pages in a real call.
+  - The prototype before this engine was on a phone on 2026-12-31. Open from then: three stalls of 1 to 3 seconds within
+    14 seconds (choosing Numpad, turning the phone, opening the choice), seen in one process and in
+    none of the turns and switches repeated afterwards: the cause is not known.
+- [x] **SK6 A skin from a file.** Pick, drop or open a file, see its issues, keep it. Only clean ones are
+  taken; a skin can be removed again. On a real phone it was picked in the calculator, the notes and the launcher,
+  and opened from Samsung's "My Files" with the calculator; the simulated Android has the rest (`SkinFileTest`).
 - [ ] **SK9 Pictures and fonts.** A skin as a ZIP with a list of its files. Needs limits for the size
   of a picture once unpacked and a decision about fonts, whose readers are a target for attacks.
 - [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the
@@ -216,5 +513,4 @@ To decide before step 2:
 - **What it costs to run.** kpui-backend is made for a family's own server. A public one is B16 there, a
   hosted server, which is open.
 
-Open questions: whether a skin may have an arrangement of its own for a phone on its side, and whether
-one skin can cover several apps (stage 1 could).
+Open question: whether one skin can cover several apps (stage 1 could).

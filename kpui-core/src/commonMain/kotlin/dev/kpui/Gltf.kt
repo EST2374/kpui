@@ -31,6 +31,12 @@ internal class GltfReader(
     private val pictures = HashMap<Int, TexturePixels?>()
     private val texel = FloatArray(4)
 
+    // How many bytes of data the file brought so far, how many numbers were made of them, and how
+    // many of those numbers there was no data for ([take]).
+    private var held = 0L
+    private var numbers = 0L
+    private var unbacked = 0L
+
     fun read(): Model3D = try {
         parse()
     } catch (e: ModelFormatException) {
@@ -114,6 +120,7 @@ internal class GltfReader(
                 }
             }
             val targets = mesh?.parts?.maxOfOrNull { it.targets?.size ?: 0 } ?: 0
+            take(targets.toLong(), "a node's morph weights")
             val weights = FloatArray(targets)
             val given = source["weights"] ?: mesh?.weights
             if (given != null) {
@@ -199,10 +206,13 @@ internal class GltfReader(
             val size = int32(bytes, at)
             val type = int32(bytes, at + 4)
             val start = at + 8
-            if (size < 0 || start + size > bytes.size) fail("a chunk of it reaches past its end")
+            if (size < 0 || size > bytes.size - start) fail("a chunk of it reaches past its end")
             when (type) {
                 CHUNK_JSON -> if (json == null) json = bytes.decodeToString(start, start + size)
-                CHUNK_BINARY -> if (binary == null) binary = bytes.copyOfRange(start, start + size)
+                CHUNK_BINARY -> if (binary == null) {
+                    binary = bytes.copyOfRange(start, start + size)
+                    held += size
+                }
             }
             // Chunks start on multiples of four.
             at = start + ((size + 3) and 3.inv())
@@ -225,6 +235,7 @@ internal class GltfReader(
                 ?: fail("it keeps data in the file \"$uri\" beside it; pass `resource` to hand that file's bytes over, or export a .glb")
         }
         buffers[index] = data
+        if (data !== binary) held += data.size
         return data
     }
 
@@ -264,13 +275,12 @@ internal class GltfReader(
     }
 
     private fun floats(accessor: Accessor, what: String): FloatArray {
+        val view = elements(accessor, what)
         val out = FloatArray(accessor.count * accessor.width)
-        if (accessor.view >= 0) {
-            val view = view(accessor.view, what)
+        if (view != null) {
             val size = componentSize(accessor.type, what)
             val stride = if (view.stride > 0) view.stride else size * accessor.width
             val start = view.offset + accessor.offset
-            check(view, start, accessor.count, stride, size * accessor.width, what)
             val data = view.data
             for (i in 0 until accessor.count) {
                 val at = start + i * stride
@@ -281,16 +291,43 @@ internal class GltfReader(
         val count = index(sparse["count"], accessor.count + 1, "$what's sparse count")
         val places = sparseIndices(sparse, count, accessor.count, what)
         val values = obj(sparse["values"]) ?: fail("$what's sparse part has no values")
-        val view = view(index(values["bufferView"], Int.MAX_VALUE, "buffer view"), what)
+        val moved = view(index(values["bufferView"], Int.MAX_VALUE, "buffer view"), what)
         val size = componentSize(accessor.type, what)
-        val start = view.offset + offset(values["byteOffset"])
-        check(view, start, count, size * accessor.width, size * accessor.width, what)
+        val start = moved.offset + offset(values["byteOffset"])
+        check(moved, start, count, size * accessor.width, size * accessor.width, what)
         for (i in 0 until count) {
             for (k in 0 until accessor.width) {
-                out[places[i] * accessor.width + k] = float(view.data, start + (i * accessor.width + k) * size, accessor.type, accessor.normalized)
+                out[places[i] * accessor.width + k] = float(moved.data, start + (i * accessor.width + k) * size, accessor.type, accessor.normalized)
             }
         }
         return out
+    }
+
+    /**
+     * The buffer view that all of [accessor]'s elements lie in, or `null` for one without: that is
+     * made of zeros. Asked for before their memory is taken, so that a count is never believed.
+     */
+    private fun elements(accessor: Accessor, what: String): View? {
+        val view = if (accessor.view >= 0) view(accessor.view, what) else null
+        if (view != null) {
+            val size = componentSize(accessor.type, what) * accessor.width
+            check(view, view.offset + accessor.offset, accessor.count, if (view.stride > 0) view.stride else size, size, what)
+        }
+        take(accessor.count.toLong() * accessor.width, what, backed = view != null)
+        return view
+    }
+
+    /**
+     * Counts the [count] numbers of [what], which are about to take their memory. Each accessor lies
+     * in the file, but any number of meshes and morph targets may name the same one, and one that
+     * is all zeros has no data at all: a few hundred bytes could ask for gigabytes. So all numbers
+     * of a file together are held against the bytes it brought, with room for a small file whose
+     * parts share much.
+     */
+    private fun take(count: Long, what: String, backed: Boolean = true) {
+        numbers += count
+        if (!backed) unbacked += count
+        if (unbacked > MAX_UNBACKED || numbers > MAX_SHARED + 4 * held) fail("$what would take more memory than the file has data for")
     }
 
     /** The numbers of accessor [index] as whole numbers: indices of vertices or of bones. */
@@ -298,13 +335,12 @@ internal class GltfReader(
         val accessor = accessor(index, what)
         if (accessor.width != width) fail("$what has ${accessor.width} numbers per element instead of $width")
         if (accessor.type == FLOAT) fail("$what is made of fractions instead of whole numbers")
+        val view = elements(accessor, what)
         val out = IntArray(accessor.count * width)
-        if (accessor.view >= 0) {
-            val view = view(accessor.view, what)
+        if (view != null) {
             val size = componentSize(accessor.type, what)
             val stride = if (view.stride > 0) view.stride else size * width
             val start = view.offset + accessor.offset
-            check(view, start, accessor.count, stride, size * width, what)
             for (i in 0 until accessor.count) {
                 for (k in 0 until width) out[i * width + k] = integer(view.data, start + i * stride + k * size, accessor.type)
             }
@@ -313,12 +349,12 @@ internal class GltfReader(
         val count = index(sparse["count"], accessor.count + 1, "$what's sparse count")
         val places = sparseIndices(sparse, count, accessor.count, what)
         val values = obj(sparse["values"]) ?: fail("$what's sparse part has no values")
-        val view = view(index(values["bufferView"], Int.MAX_VALUE, "buffer view"), what)
+        val moved = view(index(values["bufferView"], Int.MAX_VALUE, "buffer view"), what)
         val size = componentSize(accessor.type, what)
-        val start = view.offset + offset(values["byteOffset"])
-        check(view, start, count, size * width, size * width, what)
+        val start = moved.offset + offset(values["byteOffset"])
+        check(moved, start, count, size * width, size * width, what)
         for (i in 0 until count) {
-            for (k in 0 until width) out[places[i] * width + k] = integer(view.data, start + (i * width + k) * size, accessor.type)
+            for (k in 0 until width) out[places[i] * width + k] = integer(moved.data, start + (i * width + k) * size, accessor.type)
         }
         return out
     }
@@ -761,7 +797,8 @@ internal class GltfReader(
         var targetNormals: Array<FloatArray?>? = null
         if (morphs.isNotEmpty()) {
             targets = Array(morphs.size) { k ->
-                val delta = obj(morphs[k])?.get("POSITION")?.let { floats(it, 3, "a morph target of $what") } ?: FloatArray(count * 3)
+                val delta = obj(morphs[k])?.get("POSITION")?.let { floats(it, 3, "a morph target of $what") }
+                    ?: run { take(count * 3L, "a morph target of $what", backed = false); FloatArray(count * 3) }
                 if (delta.size != count * 3) fail("a morph target of $what has ${delta.size / 3} positions for $count vertices")
                 delta
             }
@@ -790,6 +827,9 @@ internal class GltfReader(
             // Without normals a mesh is flat-shaded, says glTF: every triangle gets corners
             // of its own, which face the way it does.
             val from = corners
+            val each = 6 + (if (colors != null) colorWidth else 0) + (if (places != null) 2 else 0) + 2 * bones +
+                3 * ((targets?.size ?: 0) + (targetNormals?.count { it != null } ?: 0))
+            take(from.size.toLong() * each, what)
             positions = gather(positions, from, 3)
             colors = colors?.let { gather(it, from, colorWidth) }
             places = places?.let { gather(it, from, 2) }
@@ -1188,8 +1228,15 @@ internal class GltfReader(
         // hundred points on the screen shows, and three of them beside the one of its colour.
         const val MAX_FINISH_SIDE = 1024
 
-        // More than any model has, and few enough that a broken count cannot ask for all memory.
+        // More elements than any accessor has, and few enough that its numbers can be counted in an Int.
         const val MAX_ELEMENTS = 50_000_000
+
+        // How many numbers may be zeros that the file has no data for: 64 MB of them, as much as
+        // the frames of an animated picture may take.
+        const val MAX_UNBACKED = 1L shl 24
+
+        // How many numbers a file may give whatever its size, 128 MB, beside four for each byte it has.
+        const val MAX_SHARED = 1L shl 25
         const val MAX_DEPTH = 512
 
         // Where a camera's view ends that has no end, in the units of its file.

@@ -3,18 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Navigation and drawer · kpui</title>
+  <title>Screens, top bar and drawer · kpui</title>
   <meta name="description" content="Navigation and drawer in kpui: a stack of screens that slide and go back, and a drawer from the left edge.">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="../style.css">
 </head>
 <body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
   <header class="top">
     <div class="wrap top-row">
       <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
       <nav aria-label="Site">
         <a class="keep" href="../docs/">Docs</a>
         <a class="keep" href="../components/" aria-current="true">Components</a>
+        <a href="../downloads/">Downloads</a>
         <a href="../gallery/">Gallery</a>
         <a href="../api/">API</a>
         <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
@@ -24,10 +26,14 @@
 
   <div class="wrap docs-layout">
     <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
       <p>Get started</p>
       <ul>
         <li><a href="../docs/index.html">Overview</a></li>
         <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html">Downloads and versions</a></li>
       </ul>
       <p>Foundations</p>
       <ul>
@@ -47,39 +53,51 @@
         <li><a href="../components/index.html">All components</a></li>
         <li><a href="../components/buttons.html">Buttons</a></li>
         <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
         <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
         <li><a href="../components/text-field.html">Text field</a></li>
         <li><a href="../components/containers.html">Surface, card and type</a></li>
         <li><a href="../components/lists.html">Lists and rows</a></li>
-        <li><a href="../components/dialogs.html">Dialog and sheet</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
         <li><a href="../components/menus.html">Menus and tooltips</a></li>
         <li><a href="../components/command-palette.html">Command palette</a></li>
         <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
-        <li><a href="../components/navigation.html" aria-current="page">Navigation and drawer</a></li>
+        <li><a href="../components/navigation.html" aria-current="page">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
       </ul>
       <p>Reference</p>
       <ul>
         <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
         <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
       </ul>
+      </details>
     </nav>
-    <main class="docs-main">
-<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>topBar</code>, <code>underTop</code>, <code>drawer</code>, <code>edgeSwipe</code>, <code>navigationRail</code>, <code>navigationDrawer</code></p>
-<h1>Navigation and drawer</h1>
+    <main class="docs-main" id="main">
+<p class="eyebrow">Component · <code>Nav</code>, <code>navHost</code>, <code>topBar</code>, <code>underTop</code>, <code>drawer</code>, <code>edgeSwipe</code></p>
+<h1>Screens, top bar and drawer</h1>
 <p class="lead">An app with more than one screen keeps them in a <code>Nav</code>, a stack of plain values, and shows the top one with <code>navHost</code>, which slides a new screen in and an old one out and answers the system's back. A drawer slides in from the left edge with places to go, opened by a button or by a swipe from the window's edge.</p>
+<p class="version"><span class="state">on main, not in 0.1.0</span> All of this page came after the release 0.1.0. <a href="../downloads/#newer">How to build with main</a>.</p>
 <figure class="demo">
   <picture>
     <source srcset="images/navigation-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/navigation-light.png" width="640" height="320" alt="Navigation and drawer: the live demo of this page">
+    <img src="images/navigation-light.png" width="640" height="320" alt="Screens, top bar and drawer, as a picture">
   </picture>
-  <canvas data-kpui-demo="navigation" aria-label="Interactive demo"></canvas>
+  <canvas data-kpui-demo="navigation" aria-label="Live demo: Screens, top bar and drawer"></canvas>
   <figcaption>Live: drawn by kpui in this page (Kotlin/Wasm, WebGPU or WebGL 2). Where it cannot run you see a picture of it.</figcaption>
 </figure>
 
 <h2 id="use">When to use</h2>
 <ul>
   <li><code>Nav</code> and <code>navHost</code> for screens the user goes into and back out of: a list and one of its items, settings and a page of them.</li>
-  <li>A drawer for places the user switches between now and then, such as folders or a project's files on a phone. For three to five main pages that are used all the time, the <a href="selection.html#navigation-bar">navigation bar</a> keeps them in sight; on a wide screen, a <a href="#rail">navigation rail</a> does.</li>
+  <li>A drawer for places the user switches between now and then, such as folders or a project's files on a phone. For three to five main pages that are used all the time, the <a href="navigation-bar.html">navigation bar</a> keeps them in sight; on a wide screen, a <a href="navigation-bar.html#rail">navigation rail</a> does.</li>
   <li><code>edgeSwipe</code> beside a drawer, so that a finger can open it from the left edge as in other phone apps.</li>
 </ul>
 
@@ -158,57 +176,6 @@
     }
 }</code></pre>
 
-<h2 id="rail">Navigation rail</h2>
-<figure class="demo">
-  <picture>
-    <source srcset="images/rail-dark.png" media="(prefers-color-scheme: dark)">
-    <img src="images/rail-light.png" width="640" height="320" alt="A narrow navigation rail beside a page">
-  </picture>
-  <canvas data-kpui-demo="rail" aria-label="Interactive demo of the navigation rail"></canvas>
-  <figcaption>The menu button widens the rail.</figcaption>
-</figure>
-<p><code>navigationRail { }</code> is the strip at the side of a wide window, or of a phone held sideways, where a bar at the foot would cost height. It takes the same <code>navigationItem</code>s as the <a href="selection.html#navigation-bar">navigation bar</a>, so an app describes its pages once and shows them where there is room. Narrow, it is 80 pixels wide with each label under its icon; <code>expanded</code>, 240 pixels with the label beside it, and it glides from one to the other. With <code>onExpandedChange</code> it starts with a menu button that asks for the other form, and <code>header</code> has room for what the app is opened for most, a <code>navigationAction</code>.</p>
-<pre class="code"><code class="language-kotlin">class RailSample : View() {
-    private var page by state(&quot;Inbox&quot;)
-    private var expanded by state(false)
-
-    private fun Div.pages() {
-        navigationHeading(&quot;Mail&quot;)
-        navigationItem(&quot;Inbox&quot;, BELL, selected = page == &quot;Inbox&quot;, badge = 24) { page = &quot;Inbox&quot; }
-        navigationItem(&quot;Later&quot;, HOURGLASS, selected = page == &quot;Later&quot;) { page = &quot;Later&quot; }
-    }
-
-    override fun render() = surface {
-        val phone = windowSizeClass() == SizeClass.Compact
-        if (phone) col() else row()
-        if (!phone) {
-            navigationRail(expanded, onExpandedChange = { expanded = it }, header = {
-                navigationAction(&quot;Write&quot;, Icons.Plus) { page = &quot;New mail&quot; }
-            }) { pages() }
-        }
-        div { col(); flex1(); minW(0.px); center(); text(&quot;The $page page&quot;) }
-        if (phone) navigationBar { pages() }
-    }
-}</code></pre>
-<p><code>badge</code> is how much waits on a page: on the icon's corner in a bar and a narrow rail, the plain number at the end of the line elsewhere. A <code>navigationHeading</code> names a group; a narrow rail draws a line in its place and a bar leaves it out. Up, Down, Home and End move the focus from item to item, Tab goes on to the page, and the items scroll when the window is too low for them. A screen reader hears a list of tabs, each with its number. In a right-to-left interface the rail is at the right.</p>
-
-<h2 id="navigation-drawer">Navigation drawer</h2>
-<p><code>navigationDrawer(open, onClose) { }</code> is a <code>drawer</code> with the same content, for a window too narrow to keep all of it in sight. Choosing an item calls its block and closes the drawer. On a wide window an expanded rail keeps the same pages beside the page.</p>
-<pre class="code"><code class="language-kotlin">class NavigationDrawerSample : View() {
-    private var page by state(&quot;Inbox&quot;)
-    private var open by state(false)
-
-    override fun render() = surface {
-        col()
-        topBar(page, leading = { iconButton(Icons.Menu, &quot;Folders&quot;) { onClick { open = true } } })
-        navigationDrawer(open, onClose = { open = false }) {
-            navigationHeading(&quot;Mail&quot;)
-            navigationItem(&quot;Inbox&quot;, BELL, selected = page == &quot;Inbox&quot;, badge = 24) { page = &quot;Inbox&quot; }
-            navigationItem(&quot;Later&quot;, HOURGLASS, selected = page == &quot;Later&quot;) { page = &quot;Later&quot; }
-        }
-    }
-}</code></pre>
-
 <h2 id="styles">Style selectors</h2>
 <p>Restyle every instance in the theme with <code>rule("selector") { }</code> (see <a href="../docs/theming.html#layers">the three layers</a>):</p>
 <table>
@@ -217,20 +184,15 @@
     <tr><td><code>navhost</code></td><td>the host</td></tr>
     <tr><td><code>navhost.screen</code></td><td>the box around each screen, which moves and casts the shadow</td></tr>
     <tr><td><code>drawer</code></td><td>the drawer's box</td></tr>
-    <tr><td><code>navigationrail</code></td><td>the rail</td></tr>
-    <tr><td><code>navigationdrawer</code></td><td>the box of a navigation drawer, after <code>drawer</code></td></tr>
-    <tr><td><code>navigationitem</code>, <code>navigationitem.selected</code></td><td>an item, wherever it is</td></tr>
-    <tr><td><code>navigationheading</code></td><td>a group's heading</td></tr>
-    <tr><td><code>navigationaction</code></td><td>the action in a rail's header</td></tr>
     <tr><td><code>topbar</code></td><td>the top bar</td></tr>
     <tr><td><code>topbar.title</code></td><td>the box of its title and subtitle; its text size and weight are the title's</td></tr>
     <tr><td><code>topbar.back</code></td><td>its back button</td></tr>
     <tr><td><code>undertop</code></td><td>the box of the bar that <code>underTop</code> lays over its content</td></tr>
-    <tr><td><code>undertop.heading</code></td><td>the ground of a title that stays, <code>topHeading</code></td></tr>
+    <tr><td><code>undertop.heading</code></td><td>the ground of a title that stays, <code>topHeading</code>, and the size and weight of the text in it</td></tr>
     <tr><td><code>undertop.actions</code></td><td>the ground of the buttons, <code>topActions</code></td></tr>
   </tbody>
 </table>
-<p class="next">Next: <a href="../docs/testing.html">Testing</a></p>
+<p class="next">Next: <a href="navigation-bar.html">Navigation bar and rail</a></p>
     </main>
   </div>
 

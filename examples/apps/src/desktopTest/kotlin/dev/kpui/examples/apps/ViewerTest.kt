@@ -53,12 +53,18 @@ class ViewerTest {
         ViewerModel(names.map(::sample), Dispatchers.Unconfined)
 
     private fun window(model: ViewerModel, width: Int = 1100, height: Int = 760, dark: Boolean = false): HeadlessWindow =
-        HeadlessWindow(width, height, clock = VirtualClock()) { ViewerView(model, kpuiThemes(if (dark) ThemeMode.Dark else ThemeMode.Light, snackbars = true)) }.also {
+        HeadlessWindow(width, height, clock = VirtualClock()) { ViewerView(model, kpuiThemes(if (dark) ThemeMode.Dark else ThemeMode.Light)) }.also {
             host = it
             model.start()
             it.renderFrame()
             it.renderFrame()
         }
+
+    /** Waits for a file that is read from the disk, on another thread, and shows it; until then there is nothing to play. */
+    private fun HeadlessWindow.showWhatIsRead() {
+        checkNotNull(clock).awaitBackground()
+        renderFrame()
+    }
 
     /** Lets [millis] pass with the frames a screen would show in them. */
     private fun HeadlessWindow.play(millis: Long) {
@@ -399,18 +405,33 @@ class ViewerTest {
         assertIs<ViewerContent.Still>(model.content)
     }
 
+    private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            for ((name, bytes) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+            }
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun whatIsPackedIsUnpackedOnce() {
+        // An archive called a model, in an archive: one that held itself was unpacked without end.
+        val model = model()
+        val window = window(model)
+        val inner = zip("jelly.glb" to File(samples, "jelly.glb").readBytes())
+        for (name in listOf("jelly.glb", "jelly.json")) {
+            model.open(listOf(file("jelly.zip", zip(name to inner))))
+            window.play(300)
+            assertNull(model.content)
+            assertTrue("jelly.zip holds another packed file" in model.failure!!, model.failure)
+        }
+    }
+
     @Test
     fun aPackedLottieAndAZippedModelAreUnpacked() {
-        fun zip(vararg entries: Pair<String, ByteArray>): ByteArray {
-            val out = ByteArrayOutputStream()
-            ZipOutputStream(out).use { zip ->
-                for ((name, bytes) in entries) {
-                    zip.putNextEntry(ZipEntry(name))
-                    zip.write(bytes)
-                }
-            }
-            return out.toByteArray()
-        }
         val model = model()
         val window = window(model)
         model.open(listOf(file("heart.lottie", zip("manifest.json" to "{}".encodeToByteArray(), "a/heart.json" to File(samples, "heart.json").readBytes()))))
@@ -427,11 +448,11 @@ class ViewerTest {
         val model = model("heart.json")
         val window = window(model)
         window.dropFiles("stage", File(samples, "dots.gif").absolutePath, File(samples, "jelly.glb").absolutePath)
-        window.renderFrame()
+        window.showWhatIsRead()
         assertEquals(setOf("dots.gif", "jelly.glb"), model.opened.map { it.name }.toSet())
         // The whole window takes them, not the stage alone.
         window.dropFiles("play", File(samples, "sunset.json").absolutePath)
-        window.renderFrame()
+        window.showWhatIsRead()
         assertEquals("sunset.json", model.selected?.name)
         assertIs<ViewerContent.Vector>(model.content)
     }

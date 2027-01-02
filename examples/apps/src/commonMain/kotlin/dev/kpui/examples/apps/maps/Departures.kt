@@ -1,5 +1,6 @@
 package dev.kpui.examples.apps.maps
 
+import dev.kpui.examples.apps.clockText
 import dev.kpui.Color
 import dev.kpui.Entity
 import kotlinx.coroutines.CancellationException
@@ -8,7 +9,6 @@ import kotlinx.coroutines.delay
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlin.math.max
 
 /**
@@ -306,7 +306,7 @@ class Departures internal constructor(
     }
 
     /** [millis] on the clock: "14:05". */
-    fun clockTime(millis: Long): String = TIME.format(Instant.ofEpochMilli(millis).atZone(zone))
+    fun clockTime(millis: Long): String = Instant.ofEpochMilli(millis).atZone(zone).let { clockText(it.hour * 60 + it.minute) }
 
     companion object {
         /** How far around the tapped point the lines' own stops are looked for, in metres: a stop has one in each direction. */
@@ -319,6 +319,5 @@ class Departures internal constructor(
 
         // A line stays on the board while its doors may still be open.
         private const val GONE_MILLIS = 30_000L
-        private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

@@ -76,6 +76,7 @@ import dev.kpui.examples.apps.launcher.SearchEngine
 import dev.kpui.examples.apps.launcher.SettingsPage
 import dev.kpui.examples.apps.launcher.ShellRunner
 import dev.kpui.examples.apps.launcher.WallpaperTone
+import dev.kpui.examples.apps.launcher.launcherSkins
 import dev.kpui.examples.apps.statusbar.Backdrop
 import dev.kpui.examples.apps.statusbar.StatusBarSwitch
 import java.io.ByteArrayInputStream
@@ -137,6 +138,9 @@ class LauncherActivity : Activity() {
     private var barHidden = false
     private val signs = ArrayList<Subscription>()
 
+    internal val skins by lazy { launcherSkins(Kpui.settings("launcher")) }
+    private lateinit var home: LauncherView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The side key, which can start kpui only as this activity: the app it stands for first,
@@ -152,7 +156,8 @@ class LauncherActivity : Activity() {
         )
         widgets.onKeptMade = model::addMadeWidget
         widgets.onGone = model::dropGoneWidgets
-        view = setKpuiContent { LauncherView(model, systemWallpaper = true) }
+        home = LauncherView(model, systemWallpaper = true, skins = skins)
+        view = setKpuiContent { home }
         widgets.view = view
         // With kpui's status bar the system's is hidden (placeStatusBar), but its room is not
         // free: the insets go on saying so, or the home screen would move up into it.
@@ -166,6 +171,7 @@ class LauncherActivity : Activity() {
         StatusBarOverlay.onCurrent = ::placeStatusBar
         signs += model.observe(::placeStatusBar)
         signs += model.observeDrawer(::placeStatusBar)
+        signs += skins.observe(::placeStatusBar)
         model.startClock()
         if (Build.VERSION.SDK_INT >= 27) wallpaper = WallpaperWatcher(this) { tone ->
             model.wallpaperTone = tone
@@ -186,6 +192,8 @@ class LauncherActivity : Activity() {
         }
         // Only the system may send these, so nobody else needs to be kept out.
         registerReceiver(profiles, filter)
+        // Not again when Android brings the activity back.
+        if (savedInstanceState == null) offerSkin(intent, skins)
     }
 
     /**
@@ -201,7 +209,7 @@ class LauncherActivity : Activity() {
             hideSystemBar(window.decorView, hidden, ownSwipes = bar != null)
         }
         // Before Android 11 hideSystemBar leaves the system's where it is.
-        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(model.darkSigns, model.signsNeedShade) else null)
+        bar?.homeInFront(if (inFront && Build.VERSION.SDK_INT >= 30) Backdrop(home.darkSigns, home.signsNeedShade) else null)
     }
 
     /**
@@ -270,6 +278,8 @@ class LauncherActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         // Turned, another strip of the wallpaper is behind the bar.
         readWallpaper()
+        // In dark mode a skin may have another ground. The view hears of it after this.
+        window.decorView.post(::placeStatusBar)
     }
 
     override fun onPause() {
@@ -289,6 +299,7 @@ class LauncherActivity : Activity() {
         // A new language or wallpaper makes the launcher anew: the clock and the contacts of this
         // one would go on, and keep it and every app's icon in memory.
         model.release()
+        skins.release()
         super.onDestroy()
     }
 
@@ -374,6 +385,7 @@ class LauncherActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (SideKeyStart.handle(this, intent)) return
+        offerSkin(intent, skins, again = true)
         // The home button while the launcher is already in front. Pressed in an app, the same
         // intent brings the launcher to the front: then it shows what the user left ([leave]).
         // Android's launcher tells the two apart this way.
@@ -388,6 +400,16 @@ class LauncherActivity : Activity() {
  * later say whether dark text reads on it; before that, the wallpaper's main colour decides.
  */
 @TargetApi(27)
+/**
+ * What [ask] answers about a profile, or [gone] when the profile was removed meanwhile: Android
+ * answers a question about a user that is no longer there with a [SecurityException].
+ */
+internal inline fun <T> whileThere(gone: T, ask: () -> T): T = try {
+    ask()
+} catch (e: SecurityException) {
+    gone
+}
+
 private class WallpaperWatcher(context: Context, private val onTone: (WallpaperTone) -> Unit) {
     private val manager = WallpaperManager.getInstance(context)
     private val listener = WallpaperManager.OnColorsChangedListener { colors, which ->
@@ -468,7 +490,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         // The second copies of chat apps that some phones make are apps like any other. What is
         // meant to be hidden, such as Android's private space, stays so.
         return others.mapNotNull { profile ->
-            when (launcherApps.getLauncherUserInfo(profile)?.userType) {
+            when (whileThere(null) { launcherApps.getLauncherUserInfo(profile)?.userType }) {
                 UserManager.USER_TYPE_PROFILE_MANAGED -> profile to true
                 UserManager.USER_TYPE_PROFILE_CLONE -> profile to false
                 else -> null
@@ -482,7 +504,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun workPaused(): Boolean? {
         if (Build.VERSION.SDK_INT < 28) return null
         // Only the home app may change it.
-        return workProfile()?.takeIf { isHomeApp() }?.let(users::isQuietModeEnabled)
+        return workProfile()?.takeIf { isHomeApp() }?.let { profile -> whileThere(null) { users.isQuietModeEnabled(profile) } }
     }
 
     override fun pauseWork(paused: Boolean) {
@@ -496,7 +518,9 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
 
     override fun apps(): List<LauncherApp> {
         val activities = activities()
-        val others = profiles().map { (profile, isWork) -> Triple(profile, isWork, activities(profile)) }
+        // A profile can be removed between any two of these questions; Android then answers the
+        // next one about it with a SecurityException, and its apps are simply not there any more.
+        val others = profiles().mapNotNull { (profile, isWork) -> whileThere(null) { Triple(profile, isWork, activities(profile)) } }
         val today = dayOfMonth()
         if (today != day) {
             day = today
@@ -513,18 +537,22 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
             )
         }.also { listed = it }
         return own + others.flatMap { (profile, isWork, infos) ->
-            val serial = users.getSerialNumberForUser(profile)
-            infos.map { info ->
-                val component = info.componentName.flattenToString()
-                val id = "$component$PROFILE$serial"
-                LauncherApp(
-                    id = id,
-                    label = info.label.toString(),
-                    hue = (component.hashCode() and 0xFFFF) % 360f,
-                    icon = icons.getOrPut(id) { info.picture(id).with { badged(it, profile) }.kept(id) },
-                    isWork = isWork,
-                )
-            }
+            whileThere(emptyList()) { appsOf(profile, isWork, infos) }
+        }
+    }
+
+    private fun appsOf(profile: UserHandle, isWork: Boolean, infos: List<LauncherActivityInfo>): List<LauncherApp> {
+        val serial = users.getSerialNumberForUser(profile)
+        return infos.map { info ->
+            val component = info.componentName.flattenToString()
+            val id = "$component$PROFILE$serial"
+            LauncherApp(
+                id = id,
+                label = info.label.toString(),
+                hue = (component.hashCode() and 0xFFFF) % 360f,
+                icon = icons.getOrPut(id) { info.picture(id).with { badged(it, profile) }.kept(id) },
+                isWork = isWork,
+            )
         }
     }
 
@@ -544,7 +572,8 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     /** [icon] with the system's sign for [profile], a small briefcase for one for work. */
     private fun badged(icon: Image, profile: UserHandle): Image {
         val plain = BitmapDrawable(context.resources, icon.platformImage as Bitmap)
-        return context.packageManager.getUserBadgedIcon(plain, profile).toImage(iconSide)
+        // An icon is made when it is first shown, which can be after its profile was removed.
+        return whileThere(icon) { context.packageManager.getUserBadgedIcon(plain, profile).toImage(iconSide) }
     }
 
     // The icon pack the settings name, and what was read of it: only what it has for the apps
@@ -745,7 +774,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
                 // No such question on this system: its settings, then.
             }
         }
-        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for \"default apps\" in its settings")
+        start(Intent(Settings.ACTION_HOME_SETTINGS), "This phone does not show the page. Look for “default apps” in its settings")
     }
 
     override fun statusBar(): Boolean = StatusBarSwitch.isOn(Kpui.settings(StatusBarSwitch.STORE))
@@ -839,7 +868,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         } catch (e: RuntimeException) {
             // Removed or disabled since the menu opened (ActivityNotFoundException,
             // IllegalStateException), or no longer the home app (SecurityException).
-            tell(context, "\"${shortcut.label}\" cannot be opened. ${app.label} may have taken it away")
+            tell(context, "“${shortcut.label}” cannot be opened. ${app.label} may have taken it away")
         }
     }
 
@@ -897,7 +926,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
         SettingsPage(Settings.ACTION_SOUND_SETTINGS, "Sound", listOf("Ton", "Volume", "Lautstärke", "Ringtone", "Klingelton")),
         SettingsPage(Intent.ACTION_POWER_USAGE_SUMMARY, "Battery", listOf("Akku", "Power")),
         SettingsPage(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Location", listOf("Standort", "GPS")),
-        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Airplane mode", listOf("Flugmodus", "Flight")),
+        SettingsPage(Settings.ACTION_AIRPLANE_MODE_SETTINGS, "Aeroplane mode", listOf("Airplane mode", "Flugmodus", "Flight")),
         SettingsPage(Settings.ACTION_DATA_USAGE_SETTINGS, "Mobile data", listOf("Mobile Daten", "Data usage")),
         SettingsPage(Settings.ACTION_NFC_SETTINGS, "NFC", listOf("Contactless", "Kontaktlos")),
         SettingsPage(Settings.ACTION_INTERNAL_STORAGE_SETTINGS, "Storage", listOf("Speicher")),
@@ -913,7 +942,7 @@ private class AndroidAppCatalog(private val context: Context) : AppCatalog {
     override fun showContact(contact: Contact) =
         start(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contact.id)))
 
-    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page \"${page.label}\" in its settings")
+    override fun openSettings(page: SettingsPage) = start(Intent(page.id), "This phone has no page “${page.label}” in its settings")
 
     override suspend fun deviceValues(): List<DeviceValue> = withContext(Dispatchers.IO) { readDeviceValues(context) }
 

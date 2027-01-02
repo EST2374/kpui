@@ -15,7 +15,7 @@ import dev.kpui.examples.apps.files.FilesView
 import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.files.Space
 import dev.kpui.examples.apps.files.filesThemes
-import dev.kpui.examples.apps.files.formatSize
+import dev.kpui.examples.apps.files.zipTrouble
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -25,6 +25,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -385,7 +386,7 @@ class FilesTest {
         // A name that is taken is said, not overwritten.
         model.makeFolder("Documents", "Taxes")
         window.settle()
-        assertEquals("\"Taxes\" is there already.", model.message)
+        assertEquals("“Taxes” is there already.", model.message)
     }
 
     @Test
@@ -398,9 +399,7 @@ class FilesTest {
         window.settle()
         window.click("delete")
         window.settle()
-        assertTrue(window.shows("Move 2 items to the trash?"))
-        window.click("confirm-action")
-        window.settle()
+        // At once: the trash keeps them, and the line at the foot puts them back.
         assertFalse(File(root, "Download/train-tickets.pdf").exists())
         assertTrue(window.shows("2 items moved to trash"))
         assertEquals(2, model.trash.size)
@@ -484,7 +483,8 @@ class FilesTest {
         val (window, model) = open(object : FilesPlatform {
             override fun hasAccess() = allowed
             override fun askAccess() { asked++ }
-            override fun open(item: FileItem): Boolean { opened += item.path; return item.kind != FileKind.Archive }
+            override fun open(item: FileItem): Boolean { opened += item.path; return item.kind == FileKind.Document }
+            override val canShare get() = true
             override fun share(items: List<FileItem>) { shared += items.map { it.path } }
         })
         assertTrue(window.shows("See your files"))
@@ -498,9 +498,12 @@ class FilesTest {
         model.goTo("Download")
         window.settle()
         window.click("row-Download/train-tickets.pdf")
-        window.click("row-Download/holiday-photos.zip")
+        File(root, "Download/plan.xyz").writeText("?")
+        model.refresh()
         window.settle()
-        assertEquals(listOf("Download/train-tickets.pdf", "Download/holiday-photos.zip"), opened)
+        window.click("row-Download/plan.xyz")
+        window.settle()
+        assertEquals(listOf("Download/train-tickets.pdf", "Download/plan.xyz"), opened)
         assertTrue(window.shows("No app on this device can open"))
         model.toggle("Download/train-tickets.pdf")
         model.toggle("Download/kpui-gallery.apk")
@@ -508,6 +511,54 @@ class FilesTest {
         window.click("share")
         assertEquals(listOf(listOf("Download/train-tickets.pdf", "Download/kpui-gallery.apk")), shared)
         assertTrue(model.selected.isEmpty())
+    }
+
+    @Test
+    fun whereNothingTakesFilesNothingOffersToShareThem() {
+        // A computer's window: the files lie on its disk already, and no share sheet opens.
+        val (window, model) = open()
+        model.goTo("Download")
+        window.settle()
+        model.toggle("Download/train-tickets.pdf")
+        window.settle()
+        assertTrue(window.window.find { it.key == "delete" }.isNotEmpty())
+        assertTrue(window.window.find { it.key == "share" }.isEmpty())
+    }
+
+    @Test
+    fun whatTheSearchFindsFromTheStartIsSelectedAsInAnyList() {
+        val (window, model) = open()
+        window.click("file-search")
+        window.window.textInput("train")
+        window.settle()
+        val row = window.window.find { it.key.toString().startsWith("row-") }.first().key.toString()
+        val at = window.boundsOf(row).center
+        window.window.mouseDown(at.x, at.y, MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, MouseButton.Right)
+        window.settle()
+        assertEquals(1, model.selected.size)
+        assertTrue(window.shows("1 selected"))
+        assertTrue(window.window.find { it.key == "delete" }.isNotEmpty())
+        // Back ends the selection and stays, with what was found; the cross does the same.
+        assertTrue(window.window.back())
+        window.settle()
+        assertTrue(model.selected.isEmpty())
+        assertEquals("train", model.query)
+        assertTrue(window.shows("train-tickets.pdf"))
+        model.toggle(row.removePrefix("row-"))
+        window.settle()
+        window.click("end-selection")
+        window.settle()
+        assertTrue(model.selected.isEmpty())
+        assertFalse(window.shows("1 selected"))
+        // Without words there is nothing left of it to see.
+        model.toggle(row.removePrefix("row-"))
+        window.settle()
+        window.click("file-search")
+        repeat(5) { window.window.keyDown(Keys.Backspace) }
+        window.settle()
+        assertTrue(model.selected.isEmpty())
+        assertTrue(window.shows("Recent files"))
     }
 
     @Test
@@ -582,38 +633,39 @@ class FilesTest {
     @Test
     fun filesArePackedIntoAZipAndUnpackedAgain() {
         val (window, model) = open()
-        File(root, "Documents/notes").mkdirs()
-        File(root, "Documents/notes/a.txt").writeText("first")
-        File(root, "Documents/notes/deeper").mkdirs()
-        File(root, "Documents/notes/deeper/b.txt").writeText("second")
+        // No "notes": beside the samples' "Notes" that is the same folder on Windows' and macOS' disks.
+        File(root, "Documents/trip").mkdirs()
+        File(root, "Documents/trip/a.txt").writeText("first")
+        File(root, "Documents/trip/deeper").mkdirs()
+        File(root, "Documents/trip/deeper/b.txt").writeText("second")
         model.goTo("Documents")
         window.settle()
 
-        model.toggle("Documents/notes")
+        model.toggle("Documents/trip")
         window.settle()
         window.click("selection-more")
         window.settle()
         window.clickText("Compress")
         window.settle()
-        assertTrue(File(root, "Documents/notes.zip").isFile)
-        assertEquals("1 item packed into notes.zip", model.message)
-        java.util.zip.ZipFile(File(root, "Documents/notes.zip")).use { zip ->
+        assertTrue(File(root, "Documents/trip.zip").isFile)
+        assertEquals("1 item packed into trip.zip", model.message)
+        java.util.zip.ZipFile(File(root, "Documents/trip.zip")).use { zip ->
             assertEquals(
-                setOf("notes/", "notes/a.txt", "notes/deeper/", "notes/deeper/b.txt"),
+                setOf("trip/", "trip/a.txt", "trip/deeper/", "trip/deeper/b.txt"),
                 zip.entries().toList().map { it.name }.toSet(),
             )
         }
 
         // Unpacked beside itself, in a folder of its own name; a taken name gets a number.
-        val zip = model.itemsOf(FilesScreen.Folder("Documents"))!!.first { it.name == "notes.zip" }
+        val zip = model.itemsOf(FilesScreen.Folder("Documents"))!!.first { it.name == "trip.zip" }
         model.toggle(zip.path)
         window.settle()
         window.click("selection-more")
         window.settle()
         window.clickText("Extract")
         window.settle()
-        assertEquals("second", File(root, "Documents/notes (2)/notes/deeper/b.txt").readText())
-        assertEquals("Unpacked into notes (2)", model.message)
+        assertEquals("second", File(root, "Documents/trip (2)/trip/deeper/b.txt").readText())
+        assertEquals("Unpacked into trip (2)", model.message)
 
         // A zip whose entries climb out of their folder is refused, and leaves nothing behind.
         java.util.zip.ZipOutputStream(File(root, "Documents/evil.zip").outputStream()).use { out ->
@@ -633,6 +685,136 @@ class FilesTest {
         window.settle()
         assertTrue(model.message!!.contains("no zip file"))
         assertFalse(File(root, "Download/holiday-photos").exists())
+    }
+
+    @Test
+    fun aTapOnAZipOffersToUnpackIt() {
+        zip("Download/plan.zip", "plan.txt" to "Meet at noon".toByteArray())
+        val (window, model) = open()
+        model.goTo("Download")
+        window.settle()
+        window.click("row-Download/plan.zip")
+        window.settle()
+        assertTrue(window.shows("Unpack “plan.zip”?"))
+        assertNull(model.message, "not a word of other apps")
+        window.click("confirm-cancel")
+        window.settle()
+        assertFalse(File(root, "Download/plan").exists())
+        assertFalse(window.shows("Unpack “plan.zip”?"))
+
+        window.click("row-Download/plan.zip")
+        window.settle()
+        window.click("confirm-action")
+        window.settle()
+        assertEquals("Meet at noon", File(root, "Download/plan/plan.txt").readText())
+        assertEquals("Unpacked into plan", model.message)
+        assertTrue(File(root, "Download/plan.zip").isFile)
+    }
+
+    /** Packs [files] into a zip at [path] and returns its bytes. */
+    private fun zip(path: String, vararg files: Pair<String, ByteArray>): ByteArray {
+        val zip = File(root, path)
+        zip.parentFile.mkdirs()
+        java.util.zip.ZipOutputStream(zip.outputStream()).use { out ->
+            for ((name, bytes) in files) {
+                out.putNextEntry(java.util.zip.ZipEntry(name))
+                out.write(bytes)
+            }
+        }
+        return zip.readBytes()
+    }
+
+    @Test
+    fun aZipThatCannotBeUnpackedSaysWhatIsWrongWithIt() = runBlocking {
+        val noise = kotlin.random.Random(7)
+        val files = List(3) { "$it.bin" to noise.nextBytes(20_000) }
+        val good = zip("Documents/good.zip", *files.toTypedArray())
+        val disk = DiskFiles(root, io = Dispatchers.Unconfined)
+        suspend fun said(name: String, bytes: ByteArray): String {
+            File(root, "Documents/$name.zip").writeBytes(bytes)
+            val failure = assertFailsWith<SaidException>(name) { disk.extract("Documents/$name.zip") }
+            assertFalse(File(root, "Documents/$name").exists(), "$name leaves nothing behind")
+            return reasonOf(failure)
+        }
+        fun damaged(name: String) = "“$name.zip” is damaged and cannot be unpacked. If you can, download or copy it again."
+        fun cut(name: String) = "“$name.zip” ends too early, a part of it is missing. If you can, download or copy it again."
+
+        // A piece out of the middle of a file, and a whole file's start, after which nothing is found any more.
+        assertEquals(damaged("hole"), said("hole", good.copyOfRange(0, 30_000) + good.copyOfRange(33_000, good.size)))
+        assertEquals(damaged("gone"), said("gone", good.copyOfRange(0, good.size / 3) + good.copyOfRange(good.size / 3 + 500, good.size)))
+        assertEquals(damaged("changed"), said("changed", good.copyOf().also { for (i in 30_000 until 30_100) it[i] = 0 }))
+        // Cut within a file, and exactly behind the second of three: what is there reads well.
+        assertEquals(cut("half"), said("half", good.copyOf(good.size / 2)))
+        val third = good.indexOf("2.bin") - 30
+        assertEquals(cut("two"), said("two", good.copyOf(third)))
+        // Without the third, but with the end that counts it.
+        val end = good.lastIndexOf("0.bin") - 46
+        assertEquals(damaged("less"), said("less", good.copyOf(third) + good.copyOfRange(end, good.size)))
+
+        assertEquals("Documents/good", disk.extract("Documents/good.zip"))
+        for ((name, bytes) in files) assertTrue(bytes.contentEquals(File(root, "Documents/good/$name").readBytes()))
+    }
+
+    private fun ByteArray.indexOf(text: String): Int = decodeToLatin().indexOf(text)
+    private fun ByteArray.lastIndexOf(text: String): Int = decodeToLatin().lastIndexOf(text)
+    private fun ByteArray.decodeToLatin() = String(this, Charsets.ISO_8859_1)
+
+    @Test
+    fun theSystemsWordsOnAZipAreTranslated() {
+        fun said(failure: Exception) = zipTrouble("a.zip", failure) { true }?.let(::reasonOf)
+        // Android's own refusal of a name that leaves the folder, which Java does not have.
+        assertEquals("“a.zip” holds a file outside its folder, so it was not unpacked.", said(java.util.zip.ZipException("Invalid zip entry path: ../../a.txt")))
+        assertEquals("“a.zip” is locked with a password, and this app cannot unlock it.", said(java.util.zip.ZipException("encrypted ZIP entry not supported")))
+        assertEquals("“a.zip” is packed in a way this app does not know.", said(java.util.zip.ZipException("unsupported compression method")))
+        // A full storage is no fault of the zip's: its own words stay.
+        assertNull(said(java.io.IOException("write failed: ENOSPC (No space left on device)")))
+        assertNull(said(SaidException("“a.zip” is too large")))
+    }
+
+    @Test
+    fun aZipThatWouldFillTheStorageIsNotUnpacked() = runBlocking {
+        val mb = 1024L * 1024
+        val folder = File(root, "Documents/zeros")
+        File(root, "Documents").mkdirs()
+        // 200 MB of zeros pack into some 200 KB. The storage has 100 MB left, less what is unpacked.
+        java.util.zip.ZipOutputStream(File(root, "Documents/zeros.zip").outputStream()).use { out ->
+            out.putNextEntry(java.util.zip.ZipEntry("small.txt"))
+            out.write("first".toByteArray())
+            out.putNextEntry(java.util.zip.ZipEntry("zeros.bin"))
+            val zeros = ByteArray(mb.toInt())
+            repeat(200) { out.write(zeros) }
+            out.closeEntry()
+        }
+        assertTrue(File(root, "Documents/zeros.zip").length() < mb)
+        var least = Long.MAX_VALUE
+        fun left(free: Long): Long = (free - folder.walkTopDown().filter { it.isFile }.sumOf { it.length() }).also { least = minOf(least, it) }
+
+        val full = DiskFiles(root, io = Dispatchers.Unconfined, room = { left(100 * mb) })
+        val said = assertFailsWith<SaidException> { full.extract("Documents/zeros.zip") }
+        assertEquals("“zeros.zip” is too large: unpacked, it would leave too little free space.", reasonOf(said))
+        assertTrue(least > 40 * mb, "stopped with ${least / mb} MB left")
+        assertFalse(folder.exists(), "what was unpacked until then is gone")
+        assertTrue(File(root, "Documents/zeros.zip").isFile, "the zip itself stays")
+
+        // The same zip where there is room for it.
+        val roomy = DiskFiles(root, io = Dispatchers.Unconfined, room = { left(1000 * mb) })
+        assertEquals("Documents/zeros", roomy.extract("Documents/zeros.zip"))
+        assertEquals(200 * mb, File(folder, "zeros.bin").length())
+        assertEquals("first", File(folder, "small.txt").readText())
+        assertTrue(folder.deleteRecursively())
+    }
+
+    @Test
+    fun aZipOfTooManyFilesIsNotUnpacked() = runBlocking {
+        File(root, "Documents").mkdirs()
+        java.util.zip.ZipOutputStream(File(root, "Documents/many.zip").outputStream()).use { out ->
+            repeat(12) { out.putNextEntry(java.util.zip.ZipEntry("$it.txt")) }
+        }
+        val said = assertFailsWith<SaidException> { DiskFiles(root, io = Dispatchers.Unconfined, mostEntries = 11).extract("Documents/many.zip") }
+        assertEquals("“many.zip” holds more than 11 files, too many to unpack.", reasonOf(said))
+        assertFalse(File(root, "Documents/many").exists())
+        assertEquals("Documents/many", DiskFiles(root, io = Dispatchers.Unconfined, mostEntries = 12).extract("Documents/many.zip"))
+        assertEquals(12, File(root, "Documents/many").list()!!.size)
     }
 
     @Test
@@ -665,5 +847,86 @@ class FilesTest {
         assertFails { runBlocking { source.transfer("trip", "into", move = false) } }
         assertEquals(emptyList(), File(root, "into").list()!!.toList())
         assertTrue(File(from, "a.txt").exists(), "what was to be copied stays")
+    }
+
+    // -----------------------------------------------------------------------------------------
+    // A trash that cannot take a file
+    // -----------------------------------------------------------------------------------------
+
+    private val trashDir get() = File(root, ".kpui-trash")
+
+    @Test
+    fun aFileTheTrashCannotRecordStaysWhereItIs() = runBlocking {
+        val file = File(root, "letter.txt").apply { writeText("Dear Anna") }
+        // Every record it could write is refused, as on a full storage, where a rename still works.
+        for (n in 0..9999) File(trashDir, "$now-${"letter.txt".hashCode().toUInt()}-$n.info/x").mkdirs()
+        val source = DiskFiles(root)
+        val e = assertFailsWith<SaidException> { source.trash("letter.txt", now) }
+        assertTrue("was not deleted" in e.message!!, e.message)
+        assertEquals("Dear Anna", file.readText())
+        assertEquals(emptyList(), source.trashed())
+        assertEquals(emptyList(), trashDir.list()!!.filter { !it.endsWith(".info") })
+    }
+
+    // A folder that may not be written into cannot be moved to another one, which stands in for a
+    // trash on another storage: it is copied, and then deleted as far as that goes.
+    private fun lockedFolder(): File? {
+        if (System.getProperty("os.name") != "Linux" || System.getProperty("user.name") == "root") return null
+        return File(root, "Trip").apply {
+            File(this, "Photos").mkdirs()
+            File(this, "Photos/beach.jpg").writeText("beach")
+            File(this, "plan.txt").writeText("plan")
+        }
+    }
+
+    @Test
+    fun aFolderDeletedOnlyInPartIsWholeInTheTrash() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            val e = assertFailsWith<SaidException> { source.trash("Trip", now) }
+            assertTrue("is in the trash" in e.message!!, e.message)
+            assertFalse(File(folder, "Photos/beach.jpg").exists(), "this one could be deleted")
+            val trashed = source.trashed().single()
+            assertEquals("Trip", trashed.from)
+            assertEquals("beach", File(trashDir, "${trashed.id}/Photos/beach.jpg").readText())
+            assertEquals("plan", File(trashDir, "${trashed.id}/plan.txt").readText())
+        } finally {
+            folder.setWritable(true)
+        }
+    }
+
+    @Test
+    fun aFolderThatCannotBeDeletedIsNotInTheTrashToo() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        File(folder, "Photos").setWritable(false)
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            assertFailsWith<SaidException> { source.trash("Trip", now) }
+            assertEquals("beach", File(folder, "Photos/beach.jpg").readText())
+            assertEquals("plan", File(folder, "plan.txt").readText())
+            assertEquals(emptyList(), trashDir.list()!!.toList(), "no copy and no record is left")
+        } finally {
+            folder.setWritable(true)
+            File(folder, "Photos").setWritable(true)
+        }
+    }
+
+    @Test
+    fun halfACopyIsNotLeftInTheTrash() = runBlocking {
+        val folder = lockedFolder() ?: return@runBlocking
+        File(folder, "Photos/beach.jpg").setReadable(false)
+        folder.setWritable(false)
+        val source = DiskFiles(root)
+        try {
+            assertFails { source.trash("Trip", now) }
+            assertTrue(File(folder, "Photos/beach.jpg").exists())
+            assertEquals("plan", File(folder, "plan.txt").readText())
+            assertEquals(emptyList(), trashDir.list()!!.toList())
+        } finally {
+            folder.setWritable(true)
+        }
     }
 }

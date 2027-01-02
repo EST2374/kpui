@@ -1074,6 +1074,9 @@ class UniformList(
     private val handle: ListHandle? = null,
     private val item: Div.(Int) -> Unit,
 ) : Div() {
+    // For places in the whole list, which a `Float` is too rough for once it is long.
+    private val tall = itemHeight.toDouble()
+
     // The rows built so far, for the indices from [builtFrom] up to [builtTo]. The list is laid
     // out again whenever it scrolls; a row that stays in view is the same element then, with
     // its layout, and only the rows that come into view are built.
@@ -1086,11 +1089,23 @@ class UniformList(
     private var above: Div? = null
     private var below: Div? = null
 
+    // How much of the rows above is not in the layout, see [spacer].
+    private var leftOut = 0.0
+
     init {
         style.overflowY = Overflow.Scroll
     }
 
     override val kind: String get() = "uniformList"
+
+    override val leftOutAbove: Double get() = leftOut
+
+    // Of a long list the layout's sum is as rough as a `Float` is there.
+    override fun scrollRange(): Double {
+        if (node.contentHeight < ROUGH_HEIGHT) return super.scrollRange()
+        val s = node.style
+        return max(0.0, count * tall + s.padding.vertical + s.borderWidths.vertical - node.height)
+    }
 
     // The rows are built while the list is laid out, from [item], which cannot be compared.
     override val renderedChildren: List<Element> get() = emptyList()
@@ -1116,11 +1131,11 @@ class UniformList(
         // A list that sticks to its end and was there (a new one counts) is moved to the end
         // while it is painted, after the rows were chosen: choose the rows down there now, or
         // they come a frame late, after a blank one (FEEDBACK.md, apps 115).
-        val keptAtEnd = !asked && sticksToBottom && !state.restoring && state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        val keptAtEnd = !asked && sticksToBottom && !state.restoring && state.offsetY >= state.rangeY - ScrollHandle.AT_END_SLOP
         val firstVisible = if (keptAtEnd) {
             max(0, count - ceil(viewport / itemHeight).toInt())
         } else {
-            floor(state.scrollY / itemHeight).toInt()
+            floor(state.offsetY / tall).toInt()
         }
         // In the padding at the top as well, where the rows scroll up under a bar that floats
         // over the list (underTop): there they are seen.
@@ -1147,9 +1162,11 @@ class UniformList(
         builtTo = to
 
         clearChildren()
-        if (from > 0) add(spacer(above, "kpui.before", from * itemHeight).also { above = it })
+        leftOut = leftOutOf(from * tall)
+        if (from > 0) add(spacer(above, "kpui.before", (from * tall - leftOut).toFloat()).also { above = it })
         for (i in rows.indices) add(rows[i])
-        if (to < count) add(spacer(below, "kpui.after", (count - to) * itemHeight).also { below = it })
+        // What is left out above counts here, so that the content is as tall as all its rows.
+        if (to < count || leftOut > 0.0) add(spacer(below, "kpui.after", ((count - to) * tall + leftOut).toFloat()).also { below = it })
     }
 
     /** Scrolls to what [handle] was asked for, in a list whose box is [height] high. */
@@ -1157,15 +1174,15 @@ class UniformList(
         val request = handle.take()
         if (request == ListHandle.NONE) return
         val room = height - style.padding.vertical - style.borderWidths.vertical
-        val most = max(0f, count * itemHeight - room)
-        val top = handle.index.coerceIn(0, max(0, count - 1)) * itemHeight
+        val most = max(0.0, count * tall - room)
+        val top = handle.index.coerceIn(0, max(0, count - 1)) * tall
         val y = when (request) {
             ListHandle.TOP -> top + handle.offset
             ListHandle.END -> most
-            else -> if (top < state.scrollY || itemHeight > room) top else max(state.scrollY, top + itemHeight - room)
+            else -> if (top < state.offsetY || itemHeight > room) top else max(state.offsetY, top + tall - room)
         }
         // Kept within the range now and not only by the paint: the rows are chosen by it.
-        state.scrollY = y.coerceIn(0f, most)
+        state.offsetY = y.coerceIn(0.0, most)
     }
 
     private fun filler(key: Any, height: Float): Div {
@@ -1178,7 +1195,8 @@ class UniformList(
     /**
      * The box that stands for the rows out of sight: [kept] with the height they have now. A
      * list that is scrolled changes both of its boxes with every row that comes in, so they
-     * are kept and resized instead of made again.
+     * are kept and resized instead of made again. The one above is never as tall as those of a
+     * long list, see [leftOutAbove].
      */
     private fun spacer(kept: Div?, key: String, height: Float): Div {
         if (kept == null) return filler(key, height)
@@ -1198,7 +1216,7 @@ class UniformList(
         if (previous == null || previous < bounds.height) cx.requestAnimationFrame()
         // A ScrollHandle's offset is applied while the list is painted, after its rows were
         // chosen: when it moved past them, build the rows for where it is now in the next frame.
-        val firstVisible = floor(state.scrollY / itemHeight).toInt()
+        val firstVisible = floor(state.offsetY / tall).toInt()
         val from = (firstVisible - OVERSCAN).coerceIn(0, max(0, count))
         val to = (firstVisible + ceil(bounds.height / itemHeight).toInt() + OVERSCAN).coerceIn(from, count)
         if (from < builtFrom || to > builtTo) cx.invalidate(elementId)
@@ -1206,9 +1224,9 @@ class UniformList(
         val position = state.slot(POSITION) { ListMemory() }
         val inner = bounds.height - style.padding.vertical - style.borderWidths.vertical
         position.anchorIndex = firstVisible.coerceIn(0, max(0, count - 1))
-        position.anchorOffset = max(0f, state.scrollY - position.anchorIndex * itemHeight)
-        position.lastIndex = min(count, ceil((state.scrollY + inner) / itemHeight).toInt()) - 1
-        position.atEnd = state.scrollY >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        position.anchorOffset = max(0f, (state.offsetY - position.anchorIndex * tall).toFloat())
+        position.lastIndex = min(count, ceil((state.offsetY + inner) / tall).toInt()) - 1
+        position.atEnd = state.offsetY >= state.rangeY - ScrollHandle.AT_END_SLOP
         // Asked for before the list had a height: carried out before anyone sees this frame.
         if (previous == null && handle.isPending) cx.drawAgain(elementId) else handle.painted(cx)
     }

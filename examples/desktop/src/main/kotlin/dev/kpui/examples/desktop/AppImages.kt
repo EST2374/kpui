@@ -109,7 +109,7 @@ private fun editor(file: File) {
 }
 
 /** [inner] in [theme], whatever the system's appearance is. */
-private class Themed(private val theme: Theme, private val inner: View) : View() {
+internal class Themed(private val theme: Theme, private val inner: View) : View() {
     override fun render() = themed(theme) { col(); sizeFull(); child(inner) }
 }
 

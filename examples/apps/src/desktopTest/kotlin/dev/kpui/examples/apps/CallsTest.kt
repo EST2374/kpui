@@ -8,6 +8,7 @@ import dev.kpui.examples.apps.phone.CallSource
 import dev.kpui.examples.apps.phone.CallType
 import dev.kpui.examples.apps.phone.CallsModel
 import dev.kpui.examples.apps.phone.PhoneModel
+import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
 import dev.kpui.examples.apps.phone.PlacedCall
@@ -47,6 +48,7 @@ class CallsTest {
         source: CallSource = SampleCalls(),
         allowed: Boolean = true,
         contacts: SampleContacts = SampleContacts(),
+        themes: Themes = phoneThemes(),
     ): Pair<HeadlessWindow, PhoneModel> {
         lateinit var window: HeadlessWindow
         val model = PhoneModel(object : PlatformAsker {
@@ -54,7 +56,7 @@ class CallsTest {
             override suspend fun openSettings() {}
         }, contacts, line, source, dates)
         model.tab = PhoneTab.Recents
-        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model) }
+        window = HeadlessWindow(390, 800, clock = VirtualClock()) { PhoneView(model, themes) }
         if (!allowed) {
             window.answerRequests = { r ->
                 if (r is PermissionRequest) PermissionAnswer(r.permissions.associateWith { PermissionState.Denied }) else r.fallback
@@ -186,6 +188,22 @@ class CallsTest {
         assertTrue(window.shows("0221 4455667"))
     }
 
+    /** The light theme's green nearly vanishes on a dark card (2.7:1). */
+    @Test
+    fun theArrowOfACallMadeIsTheGreenOfTheTheme() {
+        for ((mode, green, other) in listOf(Triple(ThemeMode.Light, KpuiGreen.Light, KpuiGreen.Dark), Triple(ThemeMode.Dark, KpuiGreen.Dark, KpuiGreen.Light))) {
+            val (window, model) = open(themes = phoneThemes(mode))
+            val made = model.calls.groups.first { it.latest.type == CallType.Outgoing }
+            // The arrow stands before the name, in the row's first 50 pixels.
+            window.renderFrame()
+            val name = window.find { it.text == made.latest.name }.first().bounds
+            val drawn = window.coloursIn(Rect(0f, name.y - 4f, name.x, name.height + 8f))
+            assertTrue(green.drawn in drawn, "$mode")
+            assertFalse(other.drawn in drawn, "$mode, the other theme's")
+            window.dispose()
+        }
+    }
+
     @Test
     fun callsAFilterLeavesNextToEachOtherAreOneRow() {
         val now = dates.now()
@@ -233,6 +251,27 @@ class CallsTest {
         model.calls.query = ""
         window.renderFrame()
         assertTrue(window.shows("Anna Berg (2)"))
+    }
+
+    @Test
+    fun aMessageStandsRightAboveTheTabsAndAtTheFootWithoutThem() {
+        val (window, model) = open()
+        try {
+            SystemAppearance.safeArea = Edges(24f, 0f, 34f, 0f)
+            model.say("The phone did not take this number onto its list.")
+            window.renderPng()
+            File("build/phone").mkdirs()
+            window.screenshot(File("build/phone/said-over-the-tabs.png"))
+            // The tabs are 56 high above the system's 34.
+            assertEquals(800f - 34f - 56f - 16f, window.boundsOf("phone-said").bottom, 0.5f)
+
+            model.showsBlocked = true
+            window.renderPng()
+            window.screenshot(File("build/phone/said-over-blocked-numbers.png"))
+            assertEquals(800f - 34f - 16f, window.boundsOf("phone-said").bottom, 0.5f)
+        } finally {
+            SystemAppearance.safeArea = Edges.Zero
+        }
     }
 
     @Test

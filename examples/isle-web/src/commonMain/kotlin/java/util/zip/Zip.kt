@@ -2,11 +2,15 @@
 // be stored so too, since a page cannot unpack without waiting (its DecompressionStream answers later).
 package java.util.zip
 
+import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.TimeZone
 import dev.kpui.CalendarDate
+
+/** What is wrong with an archive itself, by Java's name. */
+class ZipException(message: String? = null) : IOException(message)
 
 /** A file or folder in an archive; a folder's name ends in a slash. */
 class ZipEntry(val name: String) {
@@ -109,12 +113,12 @@ class ZipInputStream(input: InputStream) : InputStream() {
             val packed = number(at + 8, 2) != 0 || number(at + 6, 2) and 8 != 0
             val size = number(at + 18, 4)
             val nameEnd = at + 30 + number(at + 26, 2)
-            if (nameEnd > bytes.size) throw IOException("The archive is cut off")
+            if (nameEnd > bytes.size) throw EOFException("The archive is cut off")
             val entry = ZipEntry(bytes.decodeToString(at + 30, nameEnd))
             entry.time = timeIn(bytes, number(at + 10, 4), nameEnd, nameEnd + number(at + 28, 2))
             at = nameEnd + number(at + 28, 2)
             if (packed) throw IOException("Compressed archives cannot be opened in the browser")
-            if (size < 0 || at + size > bytes.size) throw IOException("The archive is cut off")
+            if (size < 0 || at + size > bytes.size) throw EOFException("The archive is cut off")
             end = at + size
             return entry
         }

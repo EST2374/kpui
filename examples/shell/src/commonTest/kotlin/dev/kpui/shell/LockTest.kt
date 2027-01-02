@@ -106,4 +106,36 @@ class LockTest {
         assertEquals("abcde", lock.password)
         left.dispose(); right.dispose()
     }
+
+    @Test
+    fun theNextWayIsTriedOnlyWhenTheOneBeforeCouldNotLock() = kotlinx.coroutines.runBlocking {
+        val tried = ArrayList<String>()
+        fun way(name: String, locks: Boolean) = LockWay(name) { tried.add(name); locks }
+        assertTrue(lockWith(listOf(way("own", false), way("other", true), way("session", true))))
+        assertEquals(listOf("own", "other"), tried, "what locked is the last one asked")
+        tried.clear()
+        // Nothing locked: whoever asked hears it, and tells the user instead of leaving the desk open without a word.
+        assertFalse(lockWith(listOf(way("own", false), way("other", false))))
+        assertEquals(listOf("own", "other"), tried)
+        assertFalse(lockWith(emptyList()))
+    }
+
+    @Test
+    fun aLockProgramThatEndsAtOnceHasNotLocked() = kotlinx.coroutines.runBlocking {
+        val started = ArrayList<String>()
+        suspend fun lock(installed: Set<String>, staying: Set<String>) =
+            lockWithProgram(listOf("hyprlock", "swaylock"), { it in installed }, { started.add(it) }, { it in staying }) { }
+        // The first one is there and stays: nothing else is started.
+        assertTrue(lock(setOf("hyprlock", "swaylock"), setOf("hyprlock")))
+        assertEquals(listOf("hyprlock"), started)
+        started.clear()
+        // It ends at once, as under a compositor it does not know: the next one is tried.
+        assertTrue(lock(setOf("hyprlock", "swaylock"), setOf("swaylock")))
+        assertEquals(listOf("hyprlock", "swaylock"), started)
+        started.clear()
+        // None stays, or none is installed: not locked, so that the user is told.
+        assertFalse(lock(setOf("hyprlock", "swaylock"), emptySet()))
+        assertFalse(lock(emptySet(), setOf("hyprlock")))
+        assertEquals(listOf("hyprlock", "swaylock"), started)
+    }
 }

@@ -735,9 +735,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             text("The changes that were put away in it are lost.") { textColor(theme.palette.textMuted) }
             div {
                 row(); gap(8.px); justifyEnd()
-                button("Cancel") { id("dropCancel"); onClick { dropping = null } }
+                button("Cancel") { id("dropCancel"); autoFocus(); onClick { dropping = null } }
                 button("Delete", ButtonVariant.Danger) {
-                    id("dropYes"); autoFocus()
+                    id("dropYes")
                     onClick {
                         dropping = null
                         dropStash(stash)
@@ -831,9 +831,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             }) { textColor(theme.palette.textMuted) }
             div {
                 row(); gap(8.px); justifyEnd()
-                button("Cancel") { id("rollbackCancel"); onClick { asked = null } }
+                button("Cancel") { id("rollbackCancel"); autoFocus(); onClick { asked = null } }
                 button("Roll back", ButtonVariant.Danger) {
-                    id("rollbackYes"); autoFocus()
+                    id("rollbackYes")
                     onClick {
                         asked = null
                         rollback(path)
@@ -850,9 +850,9 @@ class CommitTool internal constructor(private val fs: ProjectFs, private val git
             text("The files are again as they were before it. What you solved of its conflicts is lost.") { textColor(theme.palette.textMuted) }
             div {
                 row(); gap(8.px); justifyEnd()
-                button("Cancel") { id("abortCancel"); onClick { aborting = false } }
+                button("Cancel") { id("abortCancel"); autoFocus(); onClick { aborting = false } }
                 button("Abort $what", ButtonVariant.Danger) {
-                    id("abortYes"); autoFocus()
+                    id("abortYes")
                     onClick {
                         aborting = false
                         abort()

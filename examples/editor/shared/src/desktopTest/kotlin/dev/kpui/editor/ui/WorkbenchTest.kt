@@ -5,10 +5,14 @@ import dev.kpui.desktop.HeadlessWindow
 import dev.kpui.editor.model.Appearance
 import dev.kpui.editor.model.EditorSettings
 import dev.kpui.editor.model.EditorStore
+import dev.kpui.editor.model.IdeSession
 import dev.kpui.editor.model.MemoryStore
+import dev.kpui.editor.model.ReadAhead
 import dev.kpui.editor.model.RecentProjects
+import dev.kpui.editor.model.SavingFrames
 import dev.kpui.editor.model.StartPlan
 import dev.kpui.editor.model.TestDisk
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -167,6 +171,62 @@ class WorkbenchTest {
         val second = bench(fs, store)
         open(second, kpui)
         assertEquals(chosen, second.ide!!.settings)
+    }
+
+    @Test
+    fun theWindowDrawsFewerPicturesWhileTheSystemSavesPower() {
+        val fs = disk()
+        val store = MemoryStore()
+        val bench = bench(fs, store)
+        val window = open(bench, kpui)
+        assertEquals(0f, window.window.maxFrameRate, "nobody said that the system saves power")
+        window.key("s", Modifiers(control = true, alt = true))
+        assertFalse(window.shows("Pictures a second while the system saves power"), "a choice that would change nothing")
+        window.key(Keys.Escape)
+
+        // As the thread that follows the power profile says it.
+        val teller = Thread { bench.systemSavesPower(true) }
+        teller.start()
+        teller.join()
+        settle(window)
+        assertTrue(bench.savingPower)
+        assertEquals(30f, window.window.maxFrameRate)
+
+        window.key("s", Modifiers(control = true, alt = true))
+        assertTrue(window.shows("Pictures a second while the system saves power"))
+        window.clickText("At most 60")
+        settle(window)
+        assertEquals(SavingFrames.Sixty, bench.settings.savingFrames)
+        assertEquals(60f, window.window.maxFrameRate)
+        window.clickText("No limit")
+        settle(window)
+        assertEquals(0f, window.window.maxFrameRate)
+        window.clickText("At most 30")
+        settle(window)
+        assertEquals(30f, window.window.maxFrameRate)
+        window.key(Keys.Escape)
+
+        bench.systemSavesPower(false)
+        settle(window)
+        assertEquals(0f, window.window.maxFrameRate, "the system stopped saving power")
+
+        // The start screen is the same window, and the next project offers the choice too.
+        bench.systemSavesPower(true)
+        bench.closeProject()
+        settle(window)
+        assertEquals(30f, window.window.maxFrameRate)
+        bench.openFolder(site)
+        settle(window)
+        window.key("s", Modifiers(control = true, alt = true))
+        assertTrue(window.shows("At most 60"))
+        window.dispose()
+
+        // Kept for the next start.
+        val chosen = bench(fs, store.also { it.write(EditorStore.SETTINGS, EditorSettings(savingFrames = SavingFrames.Sixty).encode()) })
+        val next = open(chosen, kpui)
+        chosen.systemSavesPower(true)
+        settle(next)
+        assertEquals(60f, next.window.maxFrameRate)
     }
 
     @Test
@@ -1132,6 +1192,11 @@ class WorkbenchTest {
         assertEquals(listOf(path), ide.deleting)
         assertTrue(window.shows("Delete Util.kt?") && window.shows("It has changes that were not saved."))
         assertTrue(window.shows("The file will be deleted for good. This cannot be undone."))
+        // Enter is "Cancel", as Escape is: the focus is not on what deletes.
+        window.key(Keys.Enter)
+        assertEquals(emptyList(), ide.deleting)
+        assertTrue(path in fs.contents)
+        window.key(Keys.Delete)
         window.key(Keys.Escape)
         assertEquals(emptyList(), ide.deleting)
         assertTrue(path in fs.contents)
@@ -1230,6 +1295,77 @@ class WorkbenchTest {
         repeat(5) { settle(window) }
         assertEquals(listOf("src/Util.kt"), ide.findResult!!.files.map { it.file.relative })
         assertTrue(window.shows("Only the 1 file opened so far of 3 can be searched"))
+    }
+
+    // A program's start: the files it will show are read before its window is made.
+    private fun startAhead(fs: TestDisk, store: MemoryStore, plan: StartPlan): Pair<Workbench, HeadlessWindow> {
+        val ahead = ReadAhead(fs, Workbench.filesAtStart(plan, store))
+        runBlocking { ahead.join() }
+        val bench = Workbench(ahead, emptyList(), "/home/me", store, fs::exists)
+        val window = HeadlessWindow(1000, 640, clock = clock) { Themed(Theme.light(), bench) }
+        host = window
+        bench.start(plan)
+        return bench to window
+    }
+
+    @Test
+    fun aFileThatWasReadAheadIsInTheFirstPicture() {
+        val fs = disk()
+        val (bench, window) = startAhead(fs, MemoryStore(), StartPlan.of(listOf("$kpui/src/App.kt"), fs::kind, fs::exists))
+        // One frame, and no time for a coroutine on another thread to read anything.
+        window.renderFrame()
+        val ide = bench.ide!!
+        assertEquals(listOf("$kpui/src/App.kt"), ide.files.paths)
+        assertFalse(ide.activeEditor!!.loading)
+        assertTrue(window.shows("println(\"Hello\")"), "the text is in the window's first picture")
+        assertTrue(window.shows("App.kt"))
+        // The first key is written where the caret shows, as after any other start.
+        window.type("// ")
+        assertTrue(ide.activeEditor!!.code.document.rope.toString().startsWith("// fun main()"))
+    }
+
+    @Test
+    fun theFilesOfTheLastTimeAreInTheFirstPictureToo() {
+        val fs = disk()
+        val store = MemoryStore()
+        val session = IdeSession(kpui, listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), "$kpui/src/Util.kt", mapOf("$kpui/src/App.kt" to IdeSession.Caret(1, 4)))
+        store.write(EditorStore.sessionOf(kpui), session.encode())
+        val plan = StartPlan.of(listOf(kpui), fs::kind, fs::exists)
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), Workbench.filesAtStart(plan, store), "the one in front first")
+        val (bench, window) = startAhead(fs, store, plan)
+        window.renderFrame()
+        val ide = bench.ide!!
+        assertEquals(listOf("$kpui/src/Util.kt", "$kpui/src/App.kt"), ide.files.paths, "in the order they had")
+        assertEquals("$kpui/src/Util.kt", ide.files.activePath)
+        assertTrue(window.shows("fun twice(x: Int) = 2 * x"))
+        // The other tab has its text and its caret as well.
+        val app = ide.editorOf("$kpui/src/App.kt")!!
+        assertFalse(app.loading)
+        assertEquals(1, app.code.document.rope.lineOf(app.code.document.primary.head))
+        // A file the program was asked for comes in front of them.
+        val asked = StartPlan.of(listOf("/home/me/notes.txt", kpui), fs::kind, fs::exists)
+        assertEquals(listOf("$kpui/src/Util.kt", "/home/me/notes.txt", "$kpui/src/App.kt"), Workbench.filesAtStart(asked, store))
+        host?.dispose()
+        val (second, other) = startAhead(fs, store, asked)
+        other.renderFrame()
+        assertEquals("/home/me/notes.txt", second.ide!!.files.activePath)
+        assertTrue(other.shows("remember the milk"))
+    }
+
+    @Test
+    fun whatWasNotAllReadAheadOpensAsEver() {
+        val fs = disk()
+        val store = MemoryStore()
+        // One of the files of the last time was deleted since: its tab does not come back.
+        val session = IdeSession(kpui, listOf("$kpui/src/Gone.kt", "$kpui/src/App.kt"), "$kpui/src/App.kt")
+        store.write(EditorStore.sessionOf(kpui), session.encode())
+        val (bench, window) = startAhead(fs, store, StartPlan.of(listOf(kpui), fs::kind, fs::exists))
+        settle(window)
+        val ide = bench.ide!!
+        assertEquals(listOf("$kpui/src/App.kt"), ide.files.paths)
+        assertTrue(window.shows("println(\"Hello\")"))
+        // Without a project there is nothing to read.
+        assertEquals(emptyList(), Workbench.filesAtStart(StartPlan(null, emptyList(), emptyList(), emptyList()), store))
     }
 
     @Test

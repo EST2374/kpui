@@ -230,7 +230,7 @@ class TreeChoiceTest {
         assertEquals(listOf("$src/ui", "$src/App.kt", "$root/README.md"), ide.deleting)
         assertTrue(window.shows("Delete 3 files and folders?") && window.shows("ui, App.kt, README.md"))
         assertTrue(window.shows("They and everything in the folders will be deleted for good."))
-        window.key(Keys.Enter)
+        window.press("deleteConfirm")
         assertEquals(emptyList(), ide.deleting)
         assertEquals(listOf("$src/ui", "$src/App.kt", "$root/README.md"), fs.deleted)
         assertEquals(setOf("$root/docs/Guide.md", "$src/Util.kt"), fs.contents.keys)

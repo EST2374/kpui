@@ -150,6 +150,17 @@ class ListHandle {
     }
 }
 
+// What a list leaves out of its layout above the rows in view is a multiple of this, so that they
+// are laid out near the top, where a `Float` is good for a hundredth of a pixel, and move there only
+// every few thousand rows.
+private const val LEFT_OUT_STEP = 65_536.0
+
+/** The height from which on the sum of a list's rows is not left to the layout, which adds in `Float`s. */
+internal const val ROUGH_HEIGHT = 1_048_576f
+
+/** How much of what is [above] the first row a list lays out is left out, see [Div.leftOutAbove]. */
+internal fun leftOutOf(above: Double): Double = floor(above / LEFT_OUT_STEP) * LEFT_OUT_STEP
+
 /** The height of one item as laid out, and the width generation it belongs to. */
 internal class Measured(var height: Float, var generation: Int)
 
@@ -181,11 +192,12 @@ internal class ListMemory {
     var lastIndex = -1
 
     /** The scroll offset the last paint ended with; anything else means someone scrolled. */
-    var lastScrollY = 0f
+    var lastScrollY = 0.0
 
-    // Geometry of the last paint, in the list's scroll coordinates: the rows from `shownFrom` to
-    // `shownTo` began at `tops` (one more entry for the end of the last), and every item outside
-    // them took `fillerHeight`.
+    // Geometry of the last paint, in the list's scroll coordinates less `leftOut`: the rows from
+    // `shownFrom` to `shownTo` began at `tops` (one more entry for the end of the last), and every
+    // item outside them took `fillerHeight`.
+    var leftOut = 0.0
     var shownFrom = 0
     var shownTo = 0
     var tops = FloatArray(16)
@@ -259,6 +271,9 @@ class VirtualList internal constructor(
     private var from = 0
     private var to = 0
     private var fillerUnit = 0f
+
+    // How much of the filler above is not in the layout, see [leftOutAbove].
+    private var leftOut = 0.0
     private var before: Div? = null
     private var after: Div? = null
 
@@ -298,6 +313,17 @@ class VirtualList internal constructor(
 
     override val placesOwnScroll: Boolean get() = true
 
+    override val leftOutAbove: Double get() = leftOut
+
+    // Of a long list the layout's sum is as rough as a `Float` is there.
+    override fun scrollRange(): Double {
+        if (node.contentHeight < ROUGH_HEIGHT) return super.scrollRange()
+        val s = node.style
+        val rows = if (shown.isEmpty()) 0f else shown.last().node.let { it.y + it.height } - shown.first().node.y
+        val fillers = (from + count - to) * fillerUnit.toDouble()
+        return max(0.0, fillers + rows + s.padding.vertical + s.borderWidths.vertical - node.height)
+    }
+
     override fun describe(into: MutableList<String>) {
         into.add("count=$count")
         into.add("estimatedHeight=$estimatedHeight")
@@ -323,7 +349,7 @@ class VirtualList internal constructor(
         val restored = state.restoredList
         if (restored != null && n > 0) {
             state.restoredList = null
-            restoreList(mem, restored, n, state.scrollY)
+            restoreList(mem, restored, n, state.offsetY)
         }
         // The first frame knows neither size; the window's is the best guess, and paint asks
         // for another frame if rows turn out to be missing.
@@ -346,10 +372,10 @@ class VirtualList internal constructor(
             }
             request == ListHandle.REVEAL -> bottomAt = reveal(mem, handle!!.index, n)
             !mem.started -> if (startsAtEnd || sticksToBottom) bottomAt = n - 1
-            state.scrollY != mem.lastScrollY -> {
+            state.offsetY != mem.lastScrollY -> {
                 // The offset points into the rows of the last paint, which are counted as they
                 // were then: items may have come or gone above them since.
-                anchorAt(mem, state.scrollY, n - shift)
+                anchorAt(mem, state.offsetY, n - shift)
                 if (mem.anchorIndex + shift < 0) mem.anchorOffset = 0f
                 mem.anchorIndex = max(0, mem.anchorIndex + shift)
             }
@@ -357,7 +383,7 @@ class VirtualList internal constructor(
         }
         mem.started = true
         // Seen: a second layout in this frame must not take it for another scroll.
-        mem.lastScrollY = state.scrollY
+        mem.lastScrollY = state.offsetY
 
         if (n == 0) {
             mem.anchorIndex = 0
@@ -402,7 +428,7 @@ class VirtualList internal constructor(
     // Puts the anchor where restored says: by its item's key where it has one that was saved,
     // as after any change of the items, otherwise by its index. A list that was at its end and
     // keeps to its end starts there again.
-    private fun restoreList(mem: ListMemory, restored: SavedState, n: Int, scrollY: Float) {
+    private fun restoreList(mem: ListMemory, restored: SavedState, n: Int, scrollY: Double) {
         val atEnd = restored.getBoolean(LIST_AT_END) == true
         mem.anchorIndex = (restored.getInt(LIST_INDEX) ?: 0).coerceIn(0, n - 1)
         mem.anchorOffset = max(0f, restored.getFloat(LIST_OFFSET) ?: 0f)
@@ -465,28 +491,29 @@ class VirtualList internal constructor(
     }
 
     /** Sets the anchor from a scroll offset [y], with the geometry of the last paint. */
-    private fun anchorAt(mem: ListMemory, y: Float, n: Int) {
+    private fun anchorAt(mem: ListMemory, y: Double, n: Int) {
         val first = mem.shownFrom
         val shownCount = mem.shownTo - first
         val tops = mem.tops
-        val unit = mem.fillerHeight
+        val unit = mem.fillerHeight.toDouble()
+        val at = y - mem.leftOut
         var index: Int
         var offset: Float
-        if (shownCount > 0 && y >= tops[0] && y < tops[shownCount]) {
+        if (shownCount > 0 && at >= tops[0] && at < tops[shownCount]) {
             var r = 0
-            while (tops[r + 1] <= y) r++
+            while (tops[r + 1] <= at) r++
             index = first + r
-            offset = y - tops[r]
-        } else if (unit <= 0f) {
+            offset = (at - tops[r]).toFloat()
+        } else if (unit <= 0.0) {
             index = 0
-            offset = y
-        } else if (shownCount <= 0 || y < tops[0]) {
+            offset = y.toFloat()
+        } else if (shownCount <= 0 || at < tops[0]) {
             index = floor(y / unit).toInt().coerceIn(0, max(0, first - 1))
-            offset = y - index * unit
+            offset = (y - index * unit).toFloat()
         } else {
-            val k = floor((y - tops[shownCount]) / unit).toInt()
+            val k = floor((at - tops[shownCount]) / unit).toInt()
             index = mem.shownTo + k
-            offset = y - tops[shownCount] - k * unit
+            offset = (at - tops[shownCount] - k * unit).toFloat()
         }
         if (index >= n) {
             index = max(0, n - 1)
@@ -559,11 +586,16 @@ class VirtualList internal constructor(
         fillerUnit = unit
 
         clearChildren()
+        val above = start * unit.toDouble()
+        leftOut = leftOutOf(above)
         if (start > 0 || fillsUpwards) {
-            add(filler(before, BEFORE, start * unit).also { before = it; if (fillsUpwards) it.style.grow = 1f })
+            add(filler(before, BEFORE, (above - leftOut).toFloat()).also { before = it; if (fillsUpwards) it.style.grow = 1f })
         }
         for (i in rows.indices) add(rows[i])
-        if (end < count) add(filler(after, AFTER, (count - end) * unit).also { after = it })
+        // What is left out above counts here, so that the content is as tall as all its items.
+        if (end < count || leftOut > 0.0) {
+            add(filler(after, AFTER, ((count - end) * unit.toDouble() + leftOut).toFloat()).also { after = it })
+        }
     }
 
     /**
@@ -601,7 +633,7 @@ class VirtualList internal constructor(
                 // Kept within the range by the scroll container, which knows it only now.
                 state.scrollY = Float.POSITIVE_INFINITY
             } else if (r >= 0 && r < shown.size) {
-                state.scrollY = shown[r].node.y - (s.padding.top + s.borderWidths.top) + memory.anchorOffset
+                state.offsetY = leftOut + (shown[r].node.y - (s.padding.top + s.borderWidths.top)) + memory.anchorOffset
             }
         }
         super.paint(origin, cx)
@@ -628,19 +660,21 @@ class VirtualList internal constructor(
             // The key the row was made with: asking for it again could box an index every frame.
             mem.record(row.explicitKey!!, row.node.height)
         }
-        tops[n] = if (n > 0) tops[n - 1] + shown[n - 1].node.height else from * fillerUnit
+        tops[n] = if (n > 0) tops[n - 1] + shown[n - 1].node.height else (from * fillerUnit.toDouble() - leftOut).toFloat()
+        mem.leftOut = leftOut
         mem.shownFrom = from
         mem.shownTo = to
         mem.fillerHeight = fillerUnit
 
         // Where it ended up, kept within the range and perhaps moved by a ScrollHandle.
-        val scroll = state.scrollY
-        mem.lastScrollY = scroll
-        mem.atEnd = scroll >= state.maxScrollY - ScrollHandle.AT_END_SLOP
+        mem.lastScrollY = state.offsetY
+        mem.atEnd = state.offsetY >= state.rangeY - ScrollHandle.AT_END_SLOP
         if (count > 0) {
-            anchorAt(mem, scroll, count)
+            anchorAt(mem, state.offsetY, count)
             mem.anchorKey = keyAt(mem.anchorIndex)
         }
+        // As `tops` are.
+        val scroll = (state.offsetY - leftOut).toFloat()
         var last = min(mem.anchorIndex, count - 1)
         // Above the rows that were laid out (kept within a range that turned out shorter): the next
         // layout has the ones in view.

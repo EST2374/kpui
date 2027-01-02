@@ -1,6 +1,6 @@
 # The kpui look
 
-The default apps (phone, messages, chat, music, gallery, contacts, launcher) should be
+The default apps (phone, messages, chat, gallery, contacts, launcher) should be
 recognisable as kpui at a glance, the way a ripple says Material or frosted glass says iOS.
 This page records the look that was chosen and the directions that were tried and dropped, so
 the work can be picked up later. The apps have it today ("Where it stands" below), and
@@ -29,8 +29,8 @@ kpui is written in lower case, and its controls follow: a little smaller and qui
 platform's usual ones, with more air around them instead of bigger blocks. As a guide, about
 one step below what the first try on the phone used:
 
-- buttons and text fields about 40 px high on the phone (instead of 48–64), keys of a dial
-  pad about 56 px;
+- buttons, text fields and the rows of a menu 44 px high on the phone (instead of 48–64), keys of
+  a dial pad about 56 px;
 - the call button about 56 px high and narrower, the tab bar about 56 px;
 - corner radii scaled with it, about 14–20 px;
 - titles about 24 px, body text 15 px.
@@ -54,7 +54,8 @@ What people are used to, not a brand colour:
   the first green, `#2E8B57`, stayed under 4.5:1 for text). In the phone app it marks calling
   (the call button, outgoing calls); other apps may pick another calm accent, never a loud one.
 - The chosen tab is a neutral raised block in the drop shape, not a coloured one, in the bar at a
-  phone's foot and in the rail that takes its place on a low or wide window (`navigationBeside()`).
+  phone's foot and in the rail that takes its place on a low or wide window (`navigationFrame` in `Common.kt` puts
+  an app's pages into the one or the other).
 - Red only for what is wrong or missed (`palette.danger`).
 
 ### The user's own shape and colour
@@ -68,6 +69,8 @@ For an app that means:
 
 - Cut surfaces with `drop(radius)`, never with a drop written out, and fill with
   `theme.palette.accent`, never with a colour of the file's own. Then it follows by itself.
+- A sheet at the foot of the screen takes the shape as a button does, at its two upper corners: the
+  component `sheet` by itself, a panel like it with `sheetCorners()`.
 - Make its themes with `kpuiThemes` or `AppThemes`, not `Themes`; `Follows` says how much of the
   look they take (a page over a picture or a wallpaper keeps its surfaces).
 - An app in a package of its own asks `LookProvider` (`content://dev.kpui.examples.gallery.look`)
@@ -93,9 +96,8 @@ avatar without it (the "M" sits on plain black); a profile header with the avata
 fading into the dark window is the look wanted.
 
 - `headGlow` (`Common.kt` in examples/apps) draws it: on a contact's page, the call screen, the
-  page about a chat, and an app's page in the settings. A list's page in the music player has a
-  background of its cover's hue instead. Other places it fits, not only behind circles: wherever
-  a screen has one picture or colour that says what it is about.
+  page about a chat, and an app's page in the settings. Other places it fits, not only behind
+  circles: wherever a screen has one picture or colour that says what it is about.
 - The colour comes from that thing: the hue of an initial, the dominant colour of a picture
   (`Image.mainColor`, worked out once for each image, not per frame). A grey picture gives none,
   and then there is no glow.
@@ -133,7 +135,7 @@ its own: the buttons, the search field, on a page behind the first one its title
 - Four buttons are the most in a pill, the menu included; what is rarer goes into the menu. A menu
   is there only where it holds something.
 - A search field stands in the bar where searching is how one gets about in the app (files, notes,
-  messages, contacts, settings). Where one looks through the page itself first (a calendar,
+  messages, chats, contacts, settings). Where one looks through the page itself first (a calendar,
   photos, a document), search is a button that opens a page with the field in the bar.
 - Only behind the status bar lies a shade, of the page's own colour or of what heads the page (the
   sky of the weather, black behind a photo), so that the clock and the signs can be read: 80 % of
@@ -247,8 +249,9 @@ from 96 %, a menu unfolding from its button), so menus and dialogs grow (`Popove
   switches). The native desktop host (SDL) and Windows do not read theirs yet.
 - An app's own overlays that are not popovers have to bring their own motion, as the launcher's
   folder does (a finger lifts an app out of it and goes on over the pages, and a press in a
-  popover ends there). A `snackbar` fades in within 150 ms by itself; it has no line in
-  `Theme.motion` and no motion on its way out yet.
+  popover ends there). A floating `snackbar` is a popover and comes and goes with
+  `Theme.motion.floating`; one that is laid out in a column of bars (`floating = false`) only
+  fades in, within 150 ms, and is gone at once.
 - Growing (2026-12-20): what grows is drawn into a layer of its own at its size and that
   picture is scaled around the point that stays put (`Scene.pushLayer(opacity, scale, x, y)`);
   Skia and Android scale the canvas, the GPU renderers sample the layer's texture. Only the

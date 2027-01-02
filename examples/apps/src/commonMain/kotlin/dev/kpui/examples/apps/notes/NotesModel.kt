@@ -42,7 +42,10 @@ sealed interface NotesScreen {
 
 /** What the notes app asks of the platform besides its files. */
 interface NotesPlatform {
-    /** Offers [text] to other apps, with [subject] where they take one (an e-mail's). */
+    /** Whether a note can be handed to other apps; where it cannot, nothing offers it. */
+    val canShare: Boolean get() = false
+
+    /** Offers [text] to other apps, with [subject] where they take one (an e-mail's), where that can be done ([canShare]). */
     fun share(subject: String, text: String) {}
 
     /** Opens [url], a link in a note, in the app that shows it: a web page or a mail address ([NotesModel.opens]). */
@@ -142,7 +145,27 @@ class NotesModel(
     var savingAgain: Boolean by state(false)
         private set
 
+    /** The notes that are there and could not be read, while there are any: [notes] and [trash] lack them, or have them as they were read before. */
+    var unread: Unread? by state(null)
+        private set
+
+    /** Whether the [unread] notes are being read again, asked for by [readAgain]. */
+    var readingAgain: Boolean by state(false)
+        private set
+
     private var watchJob: Job? = null
+    private var loadJob: Job? = null
+
+    /** Tries now to read what is [unread], as the app does by itself now and then. */
+    fun readAgain() {
+        if (readingAgain) return
+        readingAgain = true
+        load()
+        launch {
+            delay(TRYING_AGAIN_MILLIS)
+            readingAgain = false
+        }
+    }
 
     /** Tries now to save what is [unsaved], as the app does by itself now and then. */
     fun saveAgain() {
@@ -151,7 +174,7 @@ class NotesModel(
         store.retry()
         launch {
             // Long enough to see that something was done, when it fails once more.
-            delay(SAVING_AGAIN_MILLIS)
+            delay(TRYING_AGAIN_MILLIS)
             savingAgain = false
         }
     }
@@ -207,7 +230,7 @@ class NotesModel(
      */
     var onLocalChange: () -> Unit = {}
 
-    /** Called each time the notes have been read ([start]). */
+    /** Called each time the notes have been read ([start]), all of them: not while some are [unread]. */
     var onLoaded: () -> Unit = {}
 
     // The text of the draft as last written, to tell whether it changed since.
@@ -240,27 +263,64 @@ class NotesModel(
     }
 
     private fun load() {
-        launch {
-            val read = store.load(Shelf.Notes)
-            val bin = store.load(Shelf.Trash)
-            // Notes longer in the trash than its days are gone for good.
-            val limit = dates.now() - TRASH_DAYS * DAY
-            val (old, kept) = bin.partition { it.modified < limit }
-            for (note in old) {
-                store.delete(note.name, Shelf.Trash)
-                forgetColor(note.name)
+        loadJob?.cancel()
+        loadJob = launch {
+            readNotes()
+            // What was in the way may pass by itself, like too many open files.
+            while (unread != null) {
+                delay(RETRY_MILLIS)
+                readNotes()
             }
-            notes = read
-            trash = kept.sortedByDescending { it.modified }
-            loaded = true
-            reopen?.let { name ->
-                reopen = null
-                reopenNote(name)
-            }
-            sweepPictures()
-            if (old.isNotEmpty()) onLocalChange()
-            onLoaded()
         }
+    }
+
+    private suspend fun readNotes() {
+        var found: Pair<List<Note>, Unread?>
+        var bin: Pair<List<Note>, Unread?>
+        do {
+            val notesBefore = notes
+            val trashBefore = trash
+            found = readShelf(Shelf.Notes, notesBefore)
+            bin = readShelf(Shelf.Trash, trashBefore)
+            // What was changed here meanwhile, a new note say, may be missing in what was read.
+            // Every change makes a new list.
+        } while (notes !== notesBefore || trash !== trashBefore)
+        // Notes longer in the trash than its days are gone for good.
+        val limit = dates.now() - TRASH_DAYS * DAY
+        val (old, kept) = bin.first.partition { it.modified < limit }
+        for (note in old) {
+            store.delete(note.name, Shelf.Trash)
+            forgetColor(note.name)
+        }
+        notes = found.first
+        trash = kept.sortedByDescending { it.modified }
+        val wasUnread = unread != null
+        unread = both(found.second, bin.second)
+        loaded = true
+        reopen?.let { name ->
+            reopen = null
+            reopenNote(name)
+        }
+        sweepPictures()
+        val whole = unread == null
+        // The sync that waited for the unread ones goes on.
+        if (old.isNotEmpty() || wasUnread && whole) onLocalChange()
+        if (whole) onLoaded()
+    }
+
+    // The notes on [shelf], and what could not be read of it. Of that, what is known from before stays.
+    private suspend fun readShelf(shelf: Shelf, before: List<Note>): Pair<List<Note>, Unread?> = try {
+        store.load(shelf) to null
+    } catch (e: UnreadNotesException) {
+        val read = e.read.mapTo(HashSet()) { it.name }
+        e.read + before.filter { it.name !in read && (e.names.isEmpty() || it.name in e.names) } to Unread(e.names, reasonOf(e))
+    }
+
+    private fun both(notes: Unread?, trash: Unread?): Unread? {
+        if (notes == null || trash == null) return notes ?: trash
+        // Of a shelf that could not be listed there are no names, and so none of the two.
+        val names = if (notes.names.isEmpty() || trash.names.isEmpty()) emptySet() else notes.names + trash.names
+        return Unread(names, notes.reason)
     }
 
     // -----------------------------------------------------------------------------------------
@@ -306,7 +366,8 @@ class NotesModel(
             return
         }
         addingPictures {
-            // The share may be what started the app: the notes being read would replace the new one.
+            // The share may be what started the app: the note that was open before opens again once
+            // the notes are read, and would lie over the new one.
             while (!loaded) delay(20)
             val sources = ArrayList<String>()
             try {
@@ -564,6 +625,9 @@ class NotesModel(
         savedText = text
         onLocalChange()
     }
+
+    /** Whether a note can be offered to other apps ([shareOpen]). */
+    val canShare: Boolean get() = platform.canShare
 
     /** Offers [note] to other apps as text. */
     fun share(note: Note) {
@@ -877,10 +941,10 @@ class NotesModel(
         /** How long after the last key a note is saved. */
         const val SAVE_DELAY_MILLIS = 800L
 
-        /** How long after a failed save the next try comes by itself. */
+        /** How long after a failed save, or a failed reading of the notes, the next try comes by itself. */
         const val RETRY_MILLIS = 20_000L
 
-        private const val SAVING_AGAIN_MILLIS = 600L
+        private const val TRYING_AGAIN_MILLIS = 600L
 
         /** How long a move to the trash can be undone. */
         const val UNDO_MILLIS = 5_000L

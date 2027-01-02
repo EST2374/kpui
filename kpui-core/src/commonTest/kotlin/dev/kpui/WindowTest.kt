@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineDispatcher
@@ -6375,5 +6376,40 @@ class WindowTest {
         window.textInput("y")
         assertEquals("abxyc", text)
         window.dispose()
+    }
+
+    @Test
+    fun aRightClickOnTheSelectionKeepsItForTheMenu() {
+        // 16 px text is 9.6 px a character here: "hello" ends at 48, "world" goes from 57.6 to 105.6.
+        val (window, view, host) = window {
+            div {
+                onContextMenu { log.add("menu") }
+                textInput("hello world", {}) { id("field"); w(180.px); h(20.px); textSize(16.px) }
+            }
+        }
+        fun press(x: Float, button: MouseButton, clicks: Int = 1) {
+            window.mouseDown(x, 10f, button, clickCount = clicks)
+            window.mouseUp(x, 10f, button, clickCount = clicks)
+            window.redraw()
+        }
+        fun copied(): String? {
+            host.clipboardText = null
+            window.keyDown("c", Modifiers(control = true))
+            return host.clipboardText
+        }
+        press(80f, MouseButton.Left, clicks = 2)
+        assertEquals("world", copied())
+        press(80f, MouseButton.Right)
+        assertEquals(listOf("menu"), view.log)
+        assertEquals("world", copied())
+        // A quick second one is no double click, and the middle button leaves it alone as well.
+        press(70f, MouseButton.Right, clicks = 2)
+        press(70f, MouseButton.Middle)
+        assertEquals("world", copied())
+        // Beside it the caret goes where the press was, for Paste, and does not take the word.
+        press(20f, MouseButton.Right, clicks = 2)
+        assertNull(copied())
+        window.keyDown(Keys.Right, Modifiers(shift = true))
+        assertEquals("l", copied(), "the caret was put between the second and the third letter")
     }
 }

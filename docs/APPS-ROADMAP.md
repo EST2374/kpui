@@ -73,7 +73,7 @@ More apps (added 2026-12-10, after the phone app)
 - [ ] W9 Settings (maybe) · Depends on: U1, U2, U4
 - [ ] W10 Keyboard · Depends on: U2, I4, K4, K15
 - [ ] W12 Calendar · Depends on: U1, U2, U4, K6, W1 (built; daily use to come)
-- [ ] W13 Health: steps, screen time, water · Depends on: U1, U2, K6 (built; to be tried on a phone)
+- [ ] W13 Health: steps, screen time, water · Depends on: U1, U2, K6 (built; steps counted on a walk with the S24, the rest not checked point by point)
 
 Work order: U1 and K8 come first; with them, G1 and G2 make a gallery that can replace
 Samsung's for looking at photos, and G3 to G6 make it the one the phone opens. Messages start
@@ -1509,7 +1509,8 @@ the RCS messages it saw in notifications.
   and for emergency numbers the system's dialer opens with the number. The haptics use
   `Window.performHaptic(Haptic.KeyPress)` since K4 (2026-12-21). Checked on the S24: formatting in Austria (`0650 42`),
   holding `0` and the backspace, the suggestions, the permission dialog, and opening Samsung's
-  dialer after a refusal. No real call was placed; the role's `placeCall` path waits for T3.
+  dialer after a refusal. No real call was placed in that check; kpui has been the S24's phone app
+  since, and real calls run through it ([APPS-CHECKPOINT.md](APPS-CHECKPOINT.md), "Phone").
 
 Samsung's phone app on the S24 is the reference for what the tracks still lack. What T1 saw
 there and leaves to later items:
@@ -1774,6 +1775,13 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   from `ACTION_SET_TIMER` rang after 20 seconds. The last one first rang after 5: the
   model's clock had not ticked since the screen went off, so everything that writes a time
   now takes it first.
+- **Every alarm that is due rings** (2026-12-31). Of two at the same minute, the clock's own or
+  the calendar's, the first rings and the other is snoozed for ten minutes with its
+  notification; an alarm takes over from a timer that rings. After a start of the phone an alarm
+  of the last five minutes rings at once, and an older one is a "Missed alarm", which turns one
+  for once off instead of leaving it for the next day. Tests in `ClockModelTest`, the start's
+  broadcast in `ClockAlarmsTest`; not checked on a phone. Still open: before the first unlock
+  after a restart the clock does not run at all (direct boot).
 
 ### W2 · Calculator
 
@@ -2057,10 +2065,33 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   outlines to find a place in. Wind, rain, snow, black ice, thunderstorms, heat and cold in
   yellow, orange and red: a card under the weather now with each warning's level colour (the
   sun's amber, the theme's danger, and between them), when it holds on the place's clock
-  ("Until 07:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
+  ("Until 7:00 tomorrow") and its text, a tap showing what to expect and what to do; the most
   severe also as a line under the temperature. Fetched after the forecast and kept with it,
   so they show offline until they are over. Two cases in `WeatherTest`, pictures in
   `examples/apps/build/weather/`. Not yet checked on a phone.
+  **Notifications** (2027-01-01, the maintainer's wish: "pop-ups now and then, with the weather
+  now"): three kinds, each a switch under the places and each a channel of its own in Android's
+  settings, all off as the app comes, since Android asks for the permission and a look in the
+  background costs something. *The day's weather* once a day from an hour the user picks
+  ("Vienna: 4°, partly cloudy", "Today 1° to 9°. Rain likely around 15:00."), not later than four
+  hours after it, when it would be no news. *Rain soon* before rain or snow begins in the next
+  two hours by the quarters of the forecast ("Rain from around 15:45"), once per rain, not for a
+  few drops, not for rain that falls already, and only between 7 and 22 o'clock. *Warnings* when
+  a weather service's warning is new or has risen a level (Austria, as the warnings themselves);
+  an orange or red one at once, a yellow one by day. They are about the place the app shows, as
+  the widgets are, and a notification that is over leaves the screen by itself. What is due and
+  what was told is common code (`WeatherNotices`, no clock and no system of its own), so it is
+  tested on the JVM. On Android `WeatherLooks` plans the looks with `JobScheduler`, which costs
+  the battery least: no exact alarm, no service that stays, a look only with a network and put
+  together with other apps' work. Rain and warnings look once an hour and not on a low battery,
+  the day's weather alone once a day; a look that could tell nothing (rain alone, at night) asks
+  no server, only the place shown is fetched, and a forecast younger than half an hour is not
+  fetched again, whether the widgets or a look got it. The desktop, the native program and the
+  browser have nothing that looks while they are closed and offer no such switches.
+  `WeatherNoticesTest` (twelve cases), `WeatherLooksTest` on the simulated Android (five),
+  screenshots `weather-notifications`, `-dark` and `-time`. Left for a phone: that Android
+  starts the looks as planned, also in Doze and with its battery saver, and what a day of them
+  costs.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
@@ -2157,7 +2188,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   the top bar turns scanning off, kept. Where a camera takes no third stream the session is
   made again without it. The volume keys (and a camera key) take a photo, as on every phone.
   Tests in `CameraTest`, screenshots `camera-qr` and `camera-qr-wifi`. Checked on the S24:
-  the preview opens with the scanner's stream beside it; a real code is still to be tried.
+  the preview opens with the scanner's stream beside it. Real codes have been read with it in daily
+  use since ([APPS-CHECKPOINT.md](APPS-CHECKPOINT.md), "Camera").
 - The shutter's sound is the owner's choice (the maintainer's wish, 2026-12-18): a speaker in
   the top bar turns it off, kept like the other settings. `MediaActionSound` always plays as
   enforced audible, through silent mode too, so the camera asks the ringer itself: a silenced
@@ -2215,7 +2247,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   with Android's `PdfRenderer` at the zoom's resolution (K9, tiles as for large photos), pages
   in a list or a pager (K11), a page jump, and text search where `PdfRenderer` (Android 15)
   gives the text. On the desktop and in the tests a fake renderer.
-- **Built, not yet checked on a phone.** `pdf/` in `examples/apps`: `PdfDocument` is what the
+- **Built; opened on the S24, where a document's links to its own pages did nothing (fixed below,
+  and that fix checked on an emulator only).** `pdf/` in `examples/apps`: `PdfDocument` is what the
   platform fills (the pages' sizes, a picture of a page as an `ImageRequest`, `search`),
   `PdfSource` opens one with or without a password, and `SamplePdf` is the made-up handbook
   of the desktop and the tests, whose pages `examples/desktop` draws with Skia letter by
@@ -2300,7 +2333,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   and keeps to its usage policy), pan and pinch (K9, I4), the current place, search
   (Nominatim), and opening `geo:` links from other apps. Offline areas and routing come later,
   if at all.
-- **Built, not yet checked on a phone or against the real servers.** `maps/` in
+- **Built; checked on the S24 on 22 and 23 December 2026, against the real servers (the entries
+  below say what was looked at).** `maps/` in
   `examples/apps`. The map is raster tiles from `tile.openstreetmap.org`, placed by a camera
   (a point and a real-numbered zoom) that a drag moves, two fingers, the wheel, a double tap
   and two buttons zoom, and a flick lets glide on; the tiles come from the level nearest to
@@ -2716,7 +2750,8 @@ benches, firs and flower beds in the park, all at about the triangles the plaine
   shown with its state where Android lets an app read it and opening the system's page
   (`Settings.ACTION_*`, `Settings.Panel`) to change it. Also the place for the kpui apps' own
   settings (U2) and roles (U1), in one list.
-- **Built, not yet checked on a phone.** `settings/` in `examples/apps`: `PhoneSettings` is
+- **Built; on the S24 its pages were read on 23 December and its switches worked on 24 December
+  2026 ([SETTINGS-ROADMAP.md](SETTINGS-ROADMAP.md)).** `settings/` in `examples/apps`: `PhoneSettings` is
   what the platform fills (`state()`, read again each time the app comes to the front, and
   `open(setting)`), `PhoneState` what an app may read, every value optional, so a phone that
   lacks or refuses one shows the row without a state and never a guess. Twenty-one settings

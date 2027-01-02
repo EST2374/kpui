@@ -223,7 +223,7 @@ class WebPdfTest {
             window.clickText("handbook.pdf")
             until("the reader") { window.shows("1 / 5") }
             until("its first page") { titleShows() }
-            window.click("close")
+            window.click("back")
             until("the files again") { !window.shows("1 / 5") && window.shows("Recent files") }
         } finally {
             host.close()

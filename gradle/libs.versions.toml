@@ -3,6 +3,9 @@ kotlin = "2.4.20"
 agp = "9.4.1"
 skiko = "0.150.2"
 coroutines = "1.11.0"
+# JSON for the manifests of skins (kpui-skin), its tree of values only, so no compiler plugin. The
+# version that the messenger's Matrix library brings as well.
+serialization = "1.11.0"
 # The lock of Kotlin/Native (ThreadLock); kotlinx.coroutines depends on it there already.
 atomicfu = "0.32.1"
 # SQLite through JDBC, with the native library inside the jar, for the database client of the desktop
@@ -23,6 +26,9 @@ shizuku = "13.1.5"
 # browser can follow. It brings Ktor, whose engine has to be of the version it was built with.
 trixnity = "5.13.0"
 ktor = "3.5.2"
+# Time zones on Linux without a JVM (examples/platform): Kotlin's own library, which reads the system's
+# zone files. The Matrix library brings this version of it already.
+datetime = "0.8.0"
 okio = "3.18.1"
 # Opus, the format of voice messages, written in Java: nothing native to build for each platform.
 concentus = "1.0.2"
@@ -37,14 +43,18 @@ coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", ve
 coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "datetime" }
 atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu" }
 zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
 compose-foundation-desktop = { module = "org.jetbrains.compose.foundation:foundation-desktop", version.ref = "compose" }
 sqlite-jdbc = { module = "io.github.willena:sqlite-jdbc", version.ref = "sqlite-jdbc" }
 trixnity-client = { module = "de.connect2x.trixnity:trixnity-client", version.ref = "trixnity" }
 trixnity-vodozemac = { module = "de.connect2x.trixnity:trixnity-client-cryptodriver-vodozemac", version.ref = "trixnity" }
+trixnity-indexeddb = { module = "de.connect2x.trixnity:trixnity-client-repository-indexeddb", version.ref = "trixnity" }
+trixnity-media-indexeddb = { module = "de.connect2x.trixnity:trixnity-client-media-indexeddb", version.ref = "trixnity" }
 trixnity-room = { module = "de.connect2x.trixnity:trixnity-client-repository-room", version.ref = "trixnity" }
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
 trixnity-api = { module = "de.connect2x.trixnity:trixnity-clientserverapi-client", version.ref = "trixnity" }
@@ -53,6 +63,7 @@ okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 concentus = { module = "io.github.jaredmdobson:concentus", version.ref = "concentus" }
 ktor-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+ktor-js = { module = "io.ktor:ktor-client-js", version.ref = "ktor" }
 ktor-mock = { module = "io.ktor:ktor-client-mock", version.ref = "ktor" }
 
 [plugins]

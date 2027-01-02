@@ -3,7 +3,7 @@ package dev.kpui.examples.apps.health
 import dev.kpui.CalendarDate
 import dev.kpui.SettingsStore
 import dev.kpui.examples.apps.steps.StepLog
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
 
 /** What happened to the screen: see [UseEvent]. */
 enum class UseKind {
@@ -66,7 +66,7 @@ object ScreenTime {
      * and best begin a day earlier, for the first night. A day in which nothing happened is one
      * with 0 seconds.
      */
-    fun days(events: List<UseEvent>, first: Long, now: Long, zone: TimeZone): List<ScreenDay> {
+    fun days(events: List<UseEvent>, first: Long, now: Long, zone: Zone): List<ScreenDay> {
         val last = StepLog.dayOf(now, zone)
         if (last < first) return emptyList()
         val stretches = stretches(events, now)
@@ -137,7 +137,7 @@ object ScreenTime {
     }
 
     // By the day they end on.
-    private fun nights(stretches: List<Stretch>, zone: TimeZone): Map<Long, Night> {
+    private fun nights(stretches: List<Stretch>, zone: Zone): Map<Long, Night> {
         val uses = ArrayList<LongArray>()
         for (it in stretches) {
             val before = uses.lastOrNull()

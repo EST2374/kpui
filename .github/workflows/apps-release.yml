@@ -36,8 +36,9 @@ jobs:
       app: ${{ steps.check.outputs.app }}
       version: ${{ steps.check.outputs.version }}
       code: ${{ steps.check.outputs.code }}
+      sha256: ${{ steps.apk.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Every tag, to see that the version is above the released ones.
           fetch-depth: 0
@@ -51,7 +52,7 @@ jobs:
         if: github.ref_type == 'tag'
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: |
@@ -59,7 +60,7 @@ jobs:
             21
 
       # No cache written by another run goes into a release.
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
 
@@ -70,9 +71,12 @@ jobs:
         run: ./gradlew :kpui-core:desktopTest :examples:apps:desktopTest --stacktrace
 
       - name: The APK, built twice and compared
-        run: python3 examples/android/scripts/reproducible_check.py --app "${{ steps.check.outputs.app }}" --out unsigned.apk
+        id: apk
+        run: |
+          python3 examples/android/scripts/reproducible_check.py --app "${{ steps.check.outputs.app }}" --out unsigned.apk
+          echo "sha256=$(sha256sum unsigned.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned
           path: unsigned.apk
@@ -101,8 +105,9 @@ jobs:
       APP: ${{ needs.build.outputs.app }}
       VERSION: ${{ needs.build.outputs.version }}
       CODE: ${{ needs.build.outputs.code }}
+      UNSIGNED_SHA256: ${{ needs.build.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Run again after the release was made, the job leaves the APK that is out as it is.
       - name: Released already?
@@ -115,10 +120,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.out.outputs.released != 'true'
         with:
           name: unsigned
+
+      # The hash comes from the job `build` itself, not with the artifact it is about.
+      - name: It is the APK that was built
+        if: steps.out.outputs.released != 'true'
+        run: echo "$UNSIGNED_SHA256  unsigned.apk" | sha256sum --check --strict
 
       - name: Sign, and check the signature against the pinned certificate
         if: steps.out.outputs.released != 'true'

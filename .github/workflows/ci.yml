@@ -16,10 +16,15 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # A slow runner took 35 minutes before the editor's newer tests came, which add some more.
-    timeout-minutes: 60
+    # 32 minutes on a fast runner with a warm cache; a slow one with a cold cache took 58.
+    timeout-minutes: 90
+    env:
+      # The commit of SDL's tag release-3.4.18. A tag can be moved to other code, and this one is
+      # built and installed with sudo, so the clone is compared with it. It is in the cache's key
+      # too: a build that was kept was made from this commit.
+      SDL_COMMIT: 829a65d769d935c4852f8159e964312c0957260a
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # First, because it takes seconds. A step of this job and not a job of its own: `verify` is
       # the one check that main's ruleset requires. Only the commits are fetched, without files.
@@ -34,7 +39,18 @@ jobs:
             "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$BASE" "$HEAD"
           GIT_DIR="$RUNNER_TEMP/commits" .github/scripts/commit-identity.sh "$BASE" "$HEAD"
 
-      - uses: actions/setup-java@v4
+      # Gradle's and Kotlin's daemons hold some 8 GB by the time the editor's tests and the native
+      # linker run beside them. A runner that is out of its 16 GB is gone without a word of which
+      # task it was ("received a shutdown signal"), so there is room to put aside what sleeps.
+      - name: Add swap
+        run: |
+          sudo fallocate -l 6G /kpui.swap
+          sudo chmod 600 /kpui.swap
+          sudo mkswap /kpui.swap
+          sudo swapon /kpui.swap
+          free -m
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           # 25 builds kpui-wgpu (Java's foreign function interface); the last one is the default.
@@ -42,7 +58,7 @@ jobs:
             25
             21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Skia's CPU rasteriser still links against libGL and needs fonts to draw text. The runners
       # have no GPU: Mesa's software Vulkan (lavapipe) stands in for one for kpui-wgpu's tests.
@@ -59,15 +75,20 @@ jobs:
       # headers it makes OpenGL ES contexts there too, drawn by Mesa on the CPU (GlesRendererTest).
       - name: Cache SDL3
         id: sdl3
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/sdl3
-          key: sdl3-release-3.4.18-console-egl-${{ runner.os }}
+          key: sdl3-${{ env.SDL_COMMIT }}-console-egl-${{ runner.os }}
 
       - name: Build SDL3
         if: steps.sdl3.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 --branch release-3.4.18 https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/sdl"
+          commit=$(git -C "$RUNNER_TEMP/sdl" rev-parse HEAD)
+          if [ "$commit" != "$SDL_COMMIT" ]; then
+            echo "SDL's tag release-3.4.18 is at $commit, not at the pinned $SDL_COMMIT" >&2
+            exit 1
+          fi
           cmake -S "$RUNNER_TEMP/sdl" -B "$RUNNER_TEMP/sdl/build" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$HOME/sdl3" -DCMAKE_INSTALL_LIBDIR=lib -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
             -DSDL_UNIX_CONSOLE_BUILD=ON
@@ -79,7 +100,7 @@ jobs:
 
       # The libraries' linuxArm64 klibs (their API dumps list it) need the arm64 sysroot too.
       - name: Cache the arm64 sysroot
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/kpui/linux-arm64-sysroot
           key: linux-arm64-sysroot-${{ hashFiles('gradle/linux-arm64-sysroot.txt', 'gradle/linux-arm64-sysroot.gradle.kts') }}
@@ -89,7 +110,7 @@ jobs:
 
       - name: Upload screenshots
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots
           path: screenshots/
@@ -97,7 +118,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports
           path: "**/build/reports/tests/"
@@ -109,16 +130,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: |
             25
             21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Two release builds, compared
         run: python3 examples/android/scripts/reproducible_check.py
@@ -132,7 +153,7 @@ jobs:
     outputs:
       apps: ${{ steps.raised.outputs.apps }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Every tag, to see that each version is above the released ones.
           fetch-depth: 0
@@ -160,9 +181,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           # 25 builds the desktop example, whose screenshots the native gallery is held against.
@@ -170,14 +191,14 @@ jobs:
             25
             21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # Skia's CPU rasteriser for the screenshots, the fonts both sides draw with, and qemu.
       - name: Install dependencies
         run: .github/scripts/apt-update.sh && sudo apt-get install -y libgl1 libfontconfig1 fonts-noto-core qemu-user
 
       - name: Cache the arm64 sysroot
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/kpui/linux-arm64-sysroot
           key: linux-arm64-sysroot-${{ hashFiles('gradle/linux-arm64-sysroot.txt', 'gradle/linux-arm64-sysroot.gradle.kts') }}
@@ -187,7 +208,7 @@ jobs:
 
       - name: Upload native gallery pictures
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-gallery-arm64
           path: kpui-native/build/native-gallery/
@@ -195,7 +216,7 @@ jobs:
 
       - name: Upload test reports
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-reports-arm64
           path: "**/build/reports/tests/"

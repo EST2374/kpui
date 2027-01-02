@@ -64,7 +64,7 @@ internal class SecurityView(private val backend: Backend) : View() {
             }
         } else {
             div {
-                id("security-panel"); col(); gap(10.px); p(14.px); rounded(12.px); bg(palette.surface)
+                id("security-panel"); col(); gap(10.px); p(14.px); corners(14.px); bg(palette.surface)
                 when (step) {
                     Step.Password -> passwordPanel()
                     Step.TurnOn -> confirmPanel("Use an authenticator app", "Continue")

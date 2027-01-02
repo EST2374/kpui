@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads and versions · kpui</title>
+  <meta name="description" content="Which version of the kpui libraries, apps and programs is out, and how to get it.">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body class="docs">
+  <a class="skip" href="#main">Skip to the content</a>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="../"><span class="logo" aria-hidden="true">k</span>kpui</a>
+      <nav aria-label="Site">
+        <a class="keep" href="../docs/">Docs</a>
+        <a class="keep" href="../components/">Components</a>
+        <a href="../downloads/" aria-current="true">Downloads</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../api/">API</a>
+        <a class="gh" href="https://github.com/EST2374/kpui">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="wrap docs-layout">
+    <nav class="docs-nav" aria-label="Documentation">
+      <details>
+      <summary>All pages</summary>
+      <p>Get started</p>
+      <ul>
+        <li><a href="../docs/index.html">Overview</a></li>
+        <li><a href="../docs/getting-started.html">Getting started</a></li>
+        <li><a href="../platforms/index.html">What works where</a></li>
+        <li><a href="../downloads/index.html" aria-current="page">Downloads and versions</a></li>
+      </ul>
+      <p>Foundations</p>
+      <ul>
+        <li><a href="../docs/state.html">Views and state</a></li>
+        <li><a href="../docs/layout.html">Layout and styling</a></li>
+        <li><a href="../docs/input.html">Input, actions and popovers</a></li>
+        <li><a href="../docs/system.html">Settings, files and the system</a></li>
+        <li><a href="../docs/testing.html">Testing</a></li>
+      </ul>
+      <p>Styles</p>
+      <ul>
+        <li><a href="../docs/styles.html">Colour, type, spacing and shape</a></li>
+        <li><a href="../docs/theming.html">Themes and the three layers</a></li>
+      </ul>
+      <p>Components</p>
+      <ul>
+        <li><a href="../components/index.html">All components</a></li>
+        <li><a href="../components/buttons.html">Buttons</a></li>
+        <li><a href="../components/selection.html">Checkbox, radio and switch</a></li>
+        <li><a href="../components/chips.html">Chips, select and badge</a></li>
+        <li><a href="../components/sliders.html">Slider and progress</a></li>
+        <li><a href="../components/pickers.html">Date and time pickers</a></li>
+        <li><a href="../components/charts.html">Bar chart and QR code</a></li>
+        <li><a href="../components/text-field.html">Text field</a></li>
+        <li><a href="../components/containers.html">Surface, card and type</a></li>
+        <li><a href="../components/lists.html">Lists and rows</a></li>
+        <li><a href="../components/dialogs.html">Dialog, sheet and snackbar</a></li>
+        <li><a href="../components/menus.html">Menus and tooltips</a></li>
+        <li><a href="../components/command-palette.html">Command palette</a></li>
+        <li><a href="../components/panes.html">Tabs, split pane and tree</a></li>
+        <li><a href="../components/navigation.html">Screens, top bar and drawer</a></li>
+        <li><a href="../components/navigation-bar.html">Navigation bar and rail</a></li>
+      </ul>
+      <p>Programs</p>
+      <ul>
+        <li><a href="../docs/editor.html">The code editor</a></li>
+        <li><a href="../docs/shell.html">The Linux shell</a></li>
+      </ul>
+      <p>Reference</p>
+      <ul>
+        <li><a href="../api/">API reference</a></li>
+        <li><a href="../numbers/index.html">Measurements</a></li>
+        <li><a href="https://github.com/EST2374/kpui/blob/main/docs/ARCHITECTURE.md">Architecture</a></li>
+      </ul>
+      </details>
+    </nav>
+    <main class="docs-main" id="main">
+<h1>Downloads and versions</h1>
+<p class="lead">kpui has three things to get: libraries to build apps with, a few finished apps for
+Android phones, and programs that you build from the source yourself. This page says which version of
+each is out, and what is not.</p>
+<p>As of 1 January 2027.</p>
+
+<h2 id="libraries">Libraries</h2>
+<p>Version <strong>0.1.0</strong> of 10 December 2026 is on Maven Central, in the group
+<code>io.github.est2374</code>. It is the only release so far.</p>
+<pre class="code" data-untested><code class="language-kotlin">// build.gradle.kts of a Kotlin/JVM module
+dependencies {
+    // The components; they bring kpui-core along.
+    implementation(&quot;io.github.est2374:kpui-components:0.1.0&quot;)
+    // A desktop app also needs Skia&#x27;s native part for the machine it runs on:
+    runtimeOnly(&quot;org.jetbrains.skiko:skiko-awt-runtime-linux-x64:0.150.2&quot;)
+}</code></pre>
+<div class="wide-table">
+<table>
+  <thead><tr><th>Module</th><th>What it is</th><th>0.1.0 runs on</th><th>API</th></tr></thead>
+  <tbody>
+    <tr><td><code>kpui-core</code></td><td>Views, state, layout, input, text, and the hosts for the JVM desktop and Android</td><td>JVM desktop, Android 7 and later; for Kotlin/Native (Linux, Windows, macOS) and the browser the common code without a window</td><td>stable, except what is marked <code>@ExperimentalKpuiApi</code></td></tr>
+    <tr><td><code>kpui-components</code></td><td>The components and the theming</td><td>the same</td><td>stable</td></tr>
+    <tr><td><code>kpui-gpu</code></td><td>The common part of the GPU renderer</td><td>the JVM, Kotlin/Native and the browser</td><td>experimental</td></tr>
+    <tr><td><code>kpui-wgpu</code></td><td>Draws JVM windows with WebGPU</td><td>Linux, with Java 22 or later. On Windows it runs when it is built there</td><td>experimental</td></tr>
+    <tr><td><code>kpui-native</code></td><td>Windows, text and WebGPU for programs without a JVM</td><td>Linux on x86-64 and ARM64</td><td>experimental</td></tr>
+    <tr><td><code>kpui-web</code></td><td>The host for web pages</td><td>not on Maven Central; build it from the repository</td><td>experimental</td></tr>
+  </tbody>
+</table>
+</div>
+<p>“Stable” means: nothing that compiles against 0.1.0 breaks within 0.1.x. The next minor version may
+change something, and the <a href="https://github.com/EST2374/kpui/blob/main/CHANGELOG.md">changelog</a> says what.
+“Experimental” can change at any time. The rules are in
+<a href="https://github.com/EST2374/kpui/blob/main/docs/STABILITY.md">STABILITY.md</a>.</p>
+
+<h3 id="newer">What is newer than 0.1.0</h3>
+<p>The guides and the components' pages describe <code>main</code>, the state of the repository. Much of it
+came after 0.1.0: more than half of the components, screens and navigation, notifications, secrets and
+files, 3D models and Lottie. What carries the mark <span class="state">on main, not in 0.1.0</span>
+is not in the release, and a build against 0.1.0 does not find it. When the next release comes is not
+decided.</p>
+<p>To use <code>main</code> today, clone the repository beside your project and take it into your build.
+Gradle then puts the projects in the place of the coordinates:</p>
+<pre class="code" data-untested><code class="language-kotlin">// settings.gradle.kts of your project
+includeBuild(&quot;../kpui&quot;)</code></pre>
+<p>This needs JDK 25 and, for the Android targets, the Android SDK.</p>
+
+<h2 id="apps">Apps for Android</h2>
+<p>For phones with Android 7 and later. None of the three may use the internet, and they have no ads and
+no tracking. <a href="../guide/">Using the kpui apps</a> says in plain words what each one may see.</p>
+<table>
+  <thead><tr><th>App</th><th>Version</th><th>Size</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Calculator</strong></td><td>0.1.0, 29 December 2026</td><td>0.37 MB</td></tr>
+    <tr><td><strong>Clock</strong></td><td>0.1.1, 30 December 2026</td><td>0.54 MB</td></tr>
+    <tr><td><strong>Photos</strong></td><td>0.1.1, 30 December 2026</td><td>0.57 MB</td></tr>
+  </tbody>
+</table>
+<p>The launcher comes next. The calendar, the maps and the notes are built too, and when they come is not
+decided. All other apps are only in the development build (<a href="#source">below</a>) and, with made-up
+content, <a href="../try/">in the browser</a>.</p>
+
+<h3 id="fdroid">Through F-Droid</h3>
+<p>This is the way with updates. Add the project's own repository to F-Droid once, and F-Droid then finds
+new versions by itself: <a href="../apps/">the apps page</a> has the link, a QR code and the steps. The
+apps are not in F-Droid's main repository yet.</p>
+
+<h3 id="cable">By cable, from a computer</h3>
+<p>No app store is needed on the phone. Turn on USB debugging in the phone's developer options, plug it in
+and pick the apps. There are two ways, and both look the same:</p>
+<ul>
+  <li><strong><a href="../try/?app=installer">The install page</a></strong>, in Chrome, Edge or another
+    browser made from Chromium. The page speaks to the phone itself (ADB over WebUSB), so nothing has to be
+    installed on the computer. Firefox and Safari do not let a page do that. It was tried in Chromium on
+    Linux with one phone, not yet on Windows or macOS.</li>
+  <li><strong>The same as a program</strong> <span class="state">prototype</span>, from a clone of the
+    repository: <code>./gradlew :examples:desktop:runInstaller</code>. It needs JDK 25 and <code>adb</code>.
+    There is no package of it yet. In a clone it offers the debug builds made there
+    (<code>./gradlew :examples:released-apps:assembleDebug</code>), and another F-Droid repository with
+    <code>--args="--repo=… --fingerprint=…"</code>.</li>
+</ul>
+<p>The page takes the apps from the same repository as F-Droid and checks the repository's signature and
+each app's hash before it installs anything. It never uninstalls an app and never puts an older version
+over a newer one. Apps installed this way do not update by themselves: open the page again with the phone
+plugged in, or add the repository to F-Droid later. Turn USB debugging off again afterwards.</p>
+
+<h3 id="signed">Who signed them</h3>
+<p>All released apps are signed with one key of the project, whichever way they come. The
+SHA-256 of its certificate:</p>
+<pre class="code" data-untested><code>B8:5C:51:BB:24:56:3E:F5:2A:8D:2D:7F:50:AF:46:0B:
+38:7C:CD:FD:A4:1F:F9:E4:15:B7:7C:F1:16:81:5A:21</code></pre>
+<p>Every release is built twice, and the two files have to be the same byte for byte before one is signed.</p>
+<p>Google has announced that from 2027 Android phones with its services will, in every country, install an
+app from outside its store only if the developer registered with Google, or after a longer procedure in the
+phone's settings. This project has not registered. Installing by cable is exempt from that rule. What is
+known and what was decided is in the
+<a href="https://github.com/EST2374/kpui/blob/main/docs/UPDATES-ROADMAP.md">updates roadmap</a>, R11.</p>
+
+<h2 id="source">From source</h2>
+<p>These have no packages yet. Each is one command in a clone of
+<a href="https://github.com/EST2374/kpui">the repository</a>; Gradle comes with it
+(<code>./gradlew</code>), you need JDK 25 besides.</p>
+<ul class="commands">
+  <li><strong>The gallery in a window</strong>
+    <code>./gradlew :examples:desktop:run</code>
+    All components on one page. Needs nothing else.</li>
+  <li><strong>The gallery without a JVM</strong>
+    <code>./gradlew :examples:native:runReleaseExecutableLinuxX64</code>
+    Needs Linux on x86-64 and the <a href="#native">native packages</a>.</li>
+  <li><strong>The toolbox, every app and tool on one page</strong>
+    <code>./gradlew :examples:desktop:runToolbox</code>
+    Needs nothing else. <code>:examples:desktop:installToolbox</code> puts it into the application menu (Linux).</li>
+  <li><strong><a href="../docs/editor.html">The code editor</a></strong>
+    <code>./gradlew :examples:editor:desktop:run --args=path/to/project</code>
+    Needs nothing else. <code>:examples:editor:desktop:installEditor</code> puts it into the application menu (Linux).</li>
+  <li><strong>The code editor without a JVM</strong>
+    <code>./gradlew :examples:editor:native:runReleaseExecutableLinuxX64 -PrunArgs=path/to/project</code>
+    Needs the same as the native gallery.</li>
+  <li><strong><a href="../docs/shell.html">The Linux shell</a></strong> <span class="state">prototype</span>
+    <code>examples/shell/install/install.sh</code>
+    Needs the native packages, libsystemd, and a Wayland compositor with wlr-layer-shell, so not GNOME. It installs the shell for your user.</li>
+  <li><strong>The messenger with a Matrix server</strong> <span class="state">in development</span>
+    <code>./gradlew :examples:desktop:run --args="--app=chat --matrix"</code>
+    Needs an account on a Matrix server. Only for trying out: nobody from outside has checked its encryption. Without <code>--matrix</code> it shows made-up chats.</li>
+  <li><strong>The keyboard for Android</strong> <span class="state">in development</span>
+    <code>./gradlew :examples:keyboard-android:assembleRelease</code>
+    Needs the Android SDK, and makes an APK.</li>
+  <li><strong>All Android apps in one development build</strong>
+    <code>./gradlew :examples:android:assembleDebug</code>
+    Needs the Android SDK, and makes an APK.</li>
+</ul>
+<p id="native">The native programs link the system's FreeType, HarfBuzz, fontconfig, ICU and libpng (on
+Debian and Ubuntu their <code>-dev</code> packages and <code>pkg-config</code>) and SDL 3.4. The first
+build fetches Kotlin/Native's compiler and takes some minutes.</p>
+<p>The gallery also builds on Windows as a native program, with more steps:
+<a href="https://github.com/EST2374/kpui/blob/main/docs/WINDOWS-MACOS.md#kotlinnative-on-windows">WINDOWS-MACOS.md</a>.
+What works on which system is under <a href="../platforms/">What works where</a>.</p>
+    </main>
+  </div>
+
+  <footer class="wrap foot">
+    <span>kpui · Apache License 2.0</span>
+    <a href="https://github.com/EST2374/kpui/tree/main/site">Edit these pages on GitHub</a>
+  </footer>
+  <script src="../docs/highlight.js"></script>
+</body>
+</html>

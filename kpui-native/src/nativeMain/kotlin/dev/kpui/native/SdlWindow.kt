@@ -412,6 +412,7 @@ class SdlWindow internal constructor(
     // -----------------------------------------------------------------------------------------
 
     /** Draws a frame if one was asked for, or the time [requestFrameAfter] named has come. */
+    @OptIn(ExperimentalKpuiApi::class)
     internal fun drawIfWanted(now: Long) {
         if (closed) return
         if (times.due(now)) {
@@ -423,6 +424,14 @@ class SdlWindow internal constructor(
             if (FrameLog.on && !saidWaits) { saidWaits = true; FrameLog.note(now, title, "waits") }
             return
         }
+        // Asked each time: a key or a click in between ends the wait ([Window.maxFrameRate]).
+        val held = window.frameWaitNanos()
+        if (held > 0L) {
+            if (FrameLog.on && !saidWaits) { saidWaits = true; FrameLog.note(now, title, "held") }
+            heldUntil = now + (held + 999_999L) / 1_000_000L
+            return
+        }
+        heldUntil = 0L
         saidWaits = false
         if (FrameLog.on) FrameLog.note(now, title, "draw")
         frameRequested = false
@@ -430,11 +439,14 @@ class SdlWindow internal constructor(
         draw()
     }
 
-    /** [FrameLog] has it that the frame wanted now waits for the compositor: once is enough. */
+    /** [FrameLog] has it that the frame wanted now waits: once is enough. */
     private var saidWaits = false
 
-    /** Until when a wanted frame has to wait for the compositor; 0 if it need not. */
-    internal val waitsUntil: Long get() = wait.until
+    // Until when the frame wanted now is held back to the window's highest rate; 0 if it is not.
+    private var heldUntil = 0L
+
+    /** Until when a wanted frame has to wait, for the compositor or for its step; 0 if it need not. */
+    internal val waitsUntil: Long get() = maxOf(wait.until, heldUntil)
 
     private fun draw() = memScoped {
         val w = alloc<IntVar>()
@@ -659,7 +671,9 @@ class SdlWindow internal constructor(
                 val modifiers = modifiers(event.key.mod.toUInt())
                 // The key's name leaves its modifiers out; asked with them, SDL says what it types.
                 val typed = SDL_GetKeyFromScancode(event.key.scancode, event.key.mod, false)
-                window.keyDown(key, modifiers, event.key.repeat, typedBy(typed, modifiers))
+                // The number pad has codes of its own there; the event's says what NumLock makes of it.
+                val typedOrNamed = if (typed and SDLK_SCANCODE_MASK != 0u) event.key.key else typed
+                window.keyDown(key, modifiers, event.key.repeat, typedBy(typedOrNamed, modifiers))
             }
             SDL_EVENT_KEY_UP -> {
                 val key = keyName(event.key.key) ?: return tellModifiers(event.key)

@@ -238,7 +238,7 @@ class CalculatorTest {
     fun theScientificKeysComeUprightOnRequestWithSecondAndHyp() {
         val (window, model) = open()
         assertFalse(window.shows("sin"), "upright, the basic keys only")
-        window.click("scientific")
+        window.click("tools.scientific")
         window.renderFrame()
         assertTrue(model.scientific)
         // One group at a time, the angles first.
@@ -251,7 +251,7 @@ class CalculatorTest {
         window.click("group-Trig")
         window.renderFrame()
         // "2nd" turns sin into its inverse, "hyp" on top into the inverse hyperbolic.
-        window.click("key-second")
+        window.click("keypad.second")
         window.renderFrame()
         assertTrue(window.shows("sin⁻¹"))
         window.click("group-Powers")
@@ -259,40 +259,40 @@ class CalculatorTest {
         assertTrue(window.shows("x³"), "2nd holds in the other groups too")
         window.click("group-Trig")
         window.renderFrame()
-        window.click("key-sin")
-        window.click("key-1")
-        window.click("key-equals")
+        window.click("keypad.sin")
+        window.click("keypad.digit.1")
+        window.click("keypad.equals")
         window.renderFrame()
         assertEquals("1.57079632679", Arithmetic.format(Arithmetic.evaluate(model.expression)!!))
-        window.click("key-hyp")
+        window.click("keypad.hyp")
         window.renderFrame()
         assertTrue(window.shows("sinh⁻¹"))
         // nCr, mod and "C" clear do not mix up.
         window.click("group-More")
         window.renderFrame()
-        window.click("key-clear")
-        for (key in listOf("key-5", "key-ncr", "key-2", "key-equals")) window.click(key)
+        window.click("keypad.clear")
+        for (key in listOf("keypad.digit.5", "keypad.ncr", "keypad.digit.2", "keypad.equals")) window.click(key)
         assertEquals("10", model.expression)
-        window.click("key-clear")
-        for (key in listOf("key-1", "key-7", "key-mod", "key-5", "key-equals")) window.click(key)
+        window.click("keypad.clear")
+        for (key in listOf("keypad.digit.1", "keypad.digit.7", "keypad.mod", "keypad.digit.5", "keypad.equals")) window.click(key)
         assertEquals("2", model.expression)
         // A sign after mod replaces it whole; backspace takes it whole.
-        window.click("key-clear")
-        for (key in listOf("key-9", "key-mod")) window.click(key)
-        window.click("key-plus")
+        window.click("keypad.clear")
+        for (key in listOf("keypad.digit.9", "keypad.mod")) window.click(key)
+        window.click("keypad.plus")
         assertEquals("9+", model.expression)
-        window.click("key-mod")
+        window.click("keypad.mod")
         model.press("⌫")
         assertEquals("9", model.expression)
         // Rand writes a number between 0 and 1.
         model.random = kotlin.random.Random(7)
-        window.click("key-clear")
-        window.click("key-rand")
+        window.click("keypad.clear")
+        window.click("keypad.rand")
         val r = model.expression
         assertTrue(r.startsWith("0.") && r.length > 2, r)
         // The choices are kept.
         assertEquals("More", model.scienceGroup)
-        window.click("scientific")
+        window.click("tools.scientific")
         window.renderFrame()
         assertFalse(window.shows("nCr"))
     }
@@ -300,37 +300,37 @@ class CalculatorTest {
     @Test
     fun theProgrammersModeTypesInFourBasesWithBitwiseOperators() {
         val (window, model) = open()
-        window.click("programmer")
+        window.click("tools.programmer")
         window.renderFrame()
         val p = model.programmer
         assertTrue(p.open && window.shows("HEX") && window.shows("BIN"))
         // In decimal the letters do nothing.
-        for (key in listOf("key-hex-a", "key-1", "key-2")) window.click(key)
+        for (key in listOf("keypad.hex.a", "keypad.digit.1", "keypad.digit.2")) window.click(key)
         assertEquals("12", p.written())
         // 12 AND 10 = 8; × before AND, as in C: 12 AND 5 × 2 = 12 AND 10.
-        for (key in listOf("key-and", "key-5", "key-times", "key-2", "key-equals")) window.click(key)
+        for (key in listOf("keypad.and", "keypad.digit.5", "keypad.times", "keypad.digit.2", "keypad.equals")) window.click(key)
         assertEquals(8L, p.value)
         // In hexadecimal: FF << 4 = FF0, shown in every base.
-        window.click("key-clear")
-        window.click("base-Hex")
+        window.click("keypad.clear")
+        window.click("programmer.hex")
         window.renderFrame()
-        for (key in listOf("key-hex-f", "key-hex-f", "key-shl", "key-4")) window.click(key)
+        for (key in listOf("keypad.hex.f", "keypad.hex.f", "keypad.shl", "keypad.digit.4")) window.click(key)
         assertEquals("FF << 4", p.written())
         assertEquals(0xFF0L, p.value)
         window.renderFrame()
         assertTrue(window.shows("4,080".replace(",", "")) || window.shows("4 080"))
         assertTrue(window.shows("1111 1111 0000"))
         // NOT flips the 64 bits of the number typed last; binary digits only 0 and 1.
-        window.click("key-clear")
-        window.click("base-Bin")
+        window.click("keypad.clear")
+        window.click("programmer.bin")
         window.renderFrame()
-        for (key in listOf("key-1", "key-7", "key-0", "key-1")) window.click(key)
+        for (key in listOf("keypad.digit.1", "keypad.digit.7", "keypad.digit.0", "keypad.digit.1")) window.click(key)
         assertEquals("101", p.written())
-        window.click("key-not")
+        window.click("keypad.not")
         assertEquals(-6L, p.value)
         // XOR, OR, mod, a division by zero.
-        window.click("key-clear")
-        window.click("base-Dec")
+        window.click("keypad.clear")
+        window.click("programmer.dec")
         for (k in listOf("6", "XOR", "3", "OR", "8", "=")) p.press(k)
         assertEquals(13L, p.value, "(6 XOR 3) OR 8")
         p.press("C")
@@ -339,7 +339,7 @@ class CalculatorTest {
         p.press("÷"); p.press("0"); p.press("=")
         assertEquals("Can't divide by zero", p.error)
         // Back to the expression: the converter and the mode take each other's place.
-        window.click("convert")
+        window.click("tools.converter")
         window.renderFrame()
         assertFalse(p.open)
     }
@@ -385,32 +385,32 @@ class CalculatorTest {
     @Test
     fun theKeysCalculateWithAPreview() {
         val (window, model) = open()
-        for (key in listOf("key-1", "key-2", "key-times", "key-3")) window.click(key)
+        for (key in listOf("keypad.digit.1", "keypad.digit.2", "keypad.times", "keypad.digit.3")) window.click(key)
         window.renderFrame()
         assertTrue(window.shows("12×3"))
         assertTrue(window.shows("36"))
-        window.click("key-equals")
+        window.click("keypad.equals")
         window.renderFrame()
         assertEquals("36", model.expression)
         // Portrait has no scientific keys; on its side the phone shows them.
-        assertTrue(window.find { it.key == "key-sin" }.isEmpty())
+        assertTrue(window.find { it.key == "keypad.sin" }.isEmpty())
         val (wide, _) = open(800, 390)
-        assertTrue(wide.find { it.key == "key-sin" }.isNotEmpty())
+        assertTrue(wide.find { it.key == "keypad.sin" }.isNotEmpty())
     }
 
     @Test
     fun theHistoryOpensInPlaceOfTheKeysAndBackClosesIt() {
         val (window, model) = open()
-        for (key in listOf("key-2", "key-plus", "key-2", "key-equals")) window.click(key)
-        window.click("history")
+        for (key in listOf("keypad.digit.2", "keypad.plus", "keypad.digit.2", "keypad.equals")) window.click(key)
+        window.click("tools.history")
         window.renderFrame()
         assertTrue(model.historyOpen)
         assertTrue(window.shows("= 4"))
-        assertTrue(window.find { it.key == "key-7" }.isEmpty())
+        assertTrue(window.find { it.key == "keypad.digit.7" }.isEmpty())
         window.window.back()
         window.renderFrame()
         assertFalse(model.historyOpen)
-        window.click("history")
+        window.click("tools.history")
         window.click("clear-history")
         window.renderFrame()
         window.click("confirm-action")
@@ -423,7 +423,7 @@ class CalculatorTest {
         val (window, model) = open()
         window.window.keyDown("1")
         window.window.keyDown("2")
-        window.click("key-times")
+        window.click("keypad.times")
         window.window.keyDown("3")
         window.window.keyDown(Keys.Enter)
         assertEquals("36", model.expression)
@@ -474,7 +474,7 @@ class CalculatorTest {
         host = window
         window.renderFrame()
         window.clickText(",")
-        for (key in listOf("key-5", "key-times", "key-3", "key-0", "key-0", "key-0")) window.click(key)
+        for (key in listOf("keypad.digit.5", "keypad.times", "keypad.digit.3", "keypad.digit.0", "keypad.digit.0", "keypad.digit.0")) window.click(key)
         window.renderFrame()
         // Typed with the comma key, kept with a point, shown with a comma.
         assertEquals("0.5×3000", model.expression)
@@ -522,7 +522,7 @@ class CalculatorTest {
     @Test
     fun aTapIntoTheNumberPlacesTheCaret() {
         val (window, model) = open()
-        for (key in listOf("key-1", "key-2", "key-3", "key-4", "key-plus", "key-5")) window.click(key)
+        for (key in listOf("keypad.digit.1", "keypad.digit.2", "keypad.digit.3", "keypad.digit.4", "keypad.plus", "keypad.digit.5")) window.click(key)
         window.renderFrame()
         // Shown "1,234+5": glyph 0 is "1", glyph 1 the group sign, glyph 2 the "2".
         assertTrue(window.shows("1"))
@@ -531,7 +531,7 @@ class CalculatorTest {
         window.click(two.x + two.width * 0.8f, two.y + two.height / 2)
         window.renderFrame()
         assertEquals(2, model.caret)
-        window.click("key-9")
+        window.click("keypad.digit.9")
         window.renderFrame()
         assertEquals("12934+5", model.expression)
         // Now "12,934+5": the group sign is glyph 2, and both its halves go before the 9.
@@ -540,7 +540,7 @@ class CalculatorTest {
         window.click(comma.x + comma.width * 0.9f, comma.y + comma.height / 2)
         assertEquals(2, model.caret)
         // Beside the expression, the caret goes back to the end.
-        val display = window.boundsOf("display")
+        val display = window.boundsOf("display.primary")
         window.click(display.x + 10f, display.y + 10f)
         window.renderFrame()
         assertNull(model.caret)
@@ -640,41 +640,41 @@ class CalculatorTest {
         for (key in listOf("()", "%", "÷", "×", "+", "=", "sin")) assertFalse(converter.accepts(key), key)
 
         val (window, model) = open()
-        window.click("convert")
+        window.click("tools.converter")
         window.renderFrame()
-        val keys = window.boundsOf("key-clear").top
+        val keys = window.boundsOf("keypad.clear").top
         assertEquals(2, window.find { it.text == "0" && it.bounds.bottom <= keys }.size, "the input's and the result's")
         // Brackets and per cent do nothing here, and a tap leaves the input alone.
-        window.click("key-brackets")
-        window.click("key-percent")
+        window.click("keypad.brackets")
+        window.click("keypad.percent")
         assertEquals("", model.converter.input)
     }
 
     @Test
     fun onlyTheModeThatShowsIsLit() {
         val (window, model) = open()
-        window.click("scientific")
-        window.click("history")
+        window.click("tools.scientific")
+        window.click("tools.history")
         window.renderFrame()
         assertTrue(model.historyOpen && model.scientific)
         // From the history a tap on the scientific keys goes to them instead of switching them off unseen.
-        window.click("scientific")
+        window.click("tools.scientific")
         window.renderFrame()
         assertFalse(model.historyOpen)
         assertTrue(model.scientific)
-        window.click("scientific")
+        window.click("tools.scientific")
         assertFalse(model.scientific)
     }
 
     @Test
     fun theConverterOpensFromTheToolsAndTheKeysTypeItsInput() {
         val (window, model) = open()
-        window.click("convert")
+        window.click("tools.converter")
         window.renderFrame()
         assertTrue(model.converter.open)
         // The expression is out of the way, the keypad writes the converter instead.
-        assertTrue(window.find { it.key == "display" }.isEmpty())
-        for (key in listOf("key-1", "key-2", "key-0")) window.click(key)
+        assertTrue(window.find { it.key == "display.primary" }.isEmpty())
+        for (key in listOf("keypad.digit.1", "keypad.digit.2", "keypad.digit.0")) window.click(key)
         window.renderFrame()
         assertEquals("120", model.converter.input)
         assertTrue(window.shows("120"))
@@ -689,12 +689,12 @@ class CalculatorTest {
         // Swapping exchanges the units and keeps the pair of numbers on the screen: what was
         // typed becomes the old result, and the result what was typed.
         val typed = model.converter.input
-        window.click("swap")
+        window.click("convert.swap")
         window.renderFrame()
         assertEquals("2201", model.converter.input)
         assertEquals(typed.toDouble(), model.converter.result!!, 1e-9)
         // The unit menu picks another unit.
-        window.click("to-unit")
+        window.click("convert.to")
         window.renderFrame()
         window.clickText("K")
         window.renderFrame()
@@ -703,19 +703,19 @@ class CalculatorTest {
         window.window.keyDown(Keys.Escape)
         window.renderFrame()
         assertFalse(model.converter.open)
-        assertTrue(window.find { it.key == "display" }.isNotEmpty())
+        assertTrue(window.find { it.key == "display.primary" }.isNotEmpty())
     }
 
     @Test
     fun theConverterHidesTheScientificKeysOnItsSide() {
         val (wide, model) = open(800, 390)
-        assertTrue(wide.find { it.key == "key-sin" }.isNotEmpty())
-        wide.click("convert")
+        assertTrue(wide.find { it.key == "keypad.sin" }.isNotEmpty())
+        wide.click("tools.converter")
         wide.renderFrame()
         assertTrue(model.converter.open)
-        assertTrue(wide.find { it.key == "key-sin" }.isEmpty())
+        assertTrue(wide.find { it.key == "keypad.sin" }.isEmpty())
         // The digit keys still write the converter's input.
-        wide.click("key-7")
+        wide.click("keypad.digit.7")
         assertEquals("7", model.converter.input)
     }
 }

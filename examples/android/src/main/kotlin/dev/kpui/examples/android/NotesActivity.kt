@@ -15,7 +15,6 @@ import android.webkit.MimeTypeMap
 import dev.kpui.ImageRequest
 import dev.kpui.Kpui
 import dev.kpui.android.ActivityResultRequest
-import dev.kpui.android.AndroidFiles
 import dev.kpui.android.ContentImage
 import dev.kpui.android.KpuiView
 import dev.kpui.android.drawBehindSystemBars
@@ -31,6 +30,7 @@ import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesPlatform
 import dev.kpui.examples.apps.notes.NotesSync
 import dev.kpui.examples.apps.notes.NotesView
+import dev.kpui.examples.apps.notes.notesSkins
 import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.FileNotFoundException
@@ -57,12 +57,14 @@ class NotesActivity : Activity() {
         )
     }
 
-    private val model by lazy {
+    internal val model by lazy {
         NotesModel(
             storeIn(File(filesDir, "notes")),
             Kpui.settings("notes"),
             AndroidDates(this),
             object : NotesPlatform {
+                override val canShare: Boolean get() = true
+
                 override fun share(subject: String, text: String) {
                     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                     if (subject.isNotEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, subject)
@@ -128,9 +130,11 @@ class NotesActivity : Activity() {
         NotesSync(model, phoneBackend(this), FileSyncStore(File(filesDir, "notes-sync.json")))
     }
 
+    internal val skins by lazy { notesSkins(Kpui.settings("notes")) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        view = setKpuiContent { NotesView(model, sync = sync) }
+        view = setKpuiContent { NotesView(model, sync = sync, skins = skins) }
         // The screens come back after Android dropped the activity in the background.
         view.keepState("screens", model.stateSaver())
         model.start()
@@ -141,18 +145,23 @@ class NotesActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        receive(intent)
+        receive(intent, again = true)
     }
 
-    private fun receive(intent: Intent) {
+    private fun receive(intent: Intent, again: Boolean = false) {
+        // A skin (docs/SKINS.md) and no note: shown to the user, who adds it or not.
+        if (intent.action == Intent.ACTION_VIEW || intent.type == "application/json") return offerSkin(intent, skins, again)
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         model.receive(
             intent.getStringExtra(Intent.EXTRA_SUBJECT),
             intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString(),
             // A text file shared as text/plain is no picture, and was never taken.
-            if (intent.type?.startsWith("image/") == true) AndroidFiles.received(intent) else emptyList(),
+            if (intent.type?.startsWith("image/") == true) pictures(intent, again) else emptyList(),
         )
     }
+
+    private fun pictures(intent: Intent, again: Boolean) =
+        givenFiles(intent, again, sharedFiles(intent).ifEmpty { clippedFiles(intent) }).map(::picked)
 
     // What is typed reaches the disk before the app may be stopped and its process ended.
     override fun onPause() {
@@ -162,6 +171,7 @@ class NotesActivity : Activity() {
 
     override fun onDestroy() {
         sync.release()
+        skins.release()
         model.release()
         super.onDestroy()
     }

@@ -2,6 +2,7 @@ package dev.kpui.examples.apps.maps
 
 import dev.kpui.*
 import dev.kpui.examples.apps.drop
+import dev.kpui.examples.apps.sheetCorners
 
 /**
  * A journey over the map ([Journey]): a card at the top with what to do now (the leg, the stop
@@ -62,7 +63,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
         ) {
             val palette = theme.palette
             id("journey-sheet")
-            rounded(18.px, 18.px, 0.px, 0.px); bg(palette.surface); shadowLg(); overflowHidden()
+            sheetCorners(); bg(palette.surface); shadowLg(); overflowHidden()
             div {
                 id("journey-sheet-top"); col(); flexNone(); h(BAR.px)
                 role(Role.Button); label(spoken(journey.arrival, journey.remaining.replace(" · ", ", "), if (journey.sheetOpen) null else "show the route"))
@@ -91,7 +92,7 @@ internal class JourneyPanels(val model: MapsModel, private val routes: Direction
                     role(Role.Button); label(spoken("$done ${if (done == 1) "step" else "steps"} done", if (journey.showsDone) "hide" else "show"))
                     onClick { journey.toggleDone() }
                     text("$done ${if (done == 1) "step" else "steps"} done") { size(12.px); color(palette.accent) }
-                    text(if (journey.showsDone) "▴" else "▾") { size(12.px); color(palette.accent) }
+                    foldSign(journey.showsDone, palette.accent)
                 }
                 if (journey.showsDone) {
                     div {

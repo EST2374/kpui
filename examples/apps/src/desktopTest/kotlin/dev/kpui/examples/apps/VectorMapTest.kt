@@ -18,7 +18,6 @@ import dev.kpui.examples.apps.maps.MapsModel
 import dev.kpui.examples.apps.maps.MapsPlatform
 import dev.kpui.examples.apps.maps.MapsView
 import dev.kpui.examples.apps.maps.Mercator
-import dev.kpui.examples.apps.maps.OfflineMap
 import dev.kpui.examples.apps.maps.OfflineState
 import dev.kpui.examples.apps.maps.RouteEnd
 import dev.kpui.examples.apps.maps.RouteLeg
@@ -762,7 +761,7 @@ class VectorMapTest {
         window.click("route-offline-again")
         window.until("the save") { model.offline.state == OfflineState.Kept }
         window.renderFrame()
-        assertTrue(window.shows("Route and map saved · ${OfflineMap.size(model.offline.bytes)}"))
+        assertTrue(window.shows("Route and map saved · ${formatSize(model.offline.bytes)}"))
         assertTrue(server.tilesAsked.size > before.size)
         for (url in before) assertEquals(1, server.tilesAsked.count { it == url }, "what is fresh on the disk is not fetched again: $url")
 

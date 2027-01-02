@@ -42,7 +42,7 @@ class CallActivity : Activity() {
         if (power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             proximity = power.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "kpui:call").apply { setReferenceCounted(false) }
         }
-        setKpuiContent { CallView(PhoneCalls.model) }
+        setKpuiContent { CallView(PhoneCalls.model, skins = PhoneCalls.skins) }
         watching = PhoneCalls.model.observe { follow() }
         follow()
     }

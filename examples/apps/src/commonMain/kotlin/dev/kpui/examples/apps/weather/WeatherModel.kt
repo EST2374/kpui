@@ -7,6 +7,7 @@ import dev.kpui.SettingsStore
 import dev.kpui.Nav
 import dev.kpui.StateSaver
 import dev.kpui.examples.apps.PlatformAsker
+import dev.kpui.examples.apps.Said
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import dev.kpui.examples.platform.systemClock
@@ -44,6 +45,9 @@ fun interface WeatherPlatform {
  *
  * Warnings come from [warningService], for the places it covers, fetched and kept with the
  * forecasts; [warningsFor] gives those not over yet.
+ *
+ * With a [planner] the app offers notifications ([notices], [WeatherNotices]): the day's weather
+ * once a day, a word before rain, and new warnings, each turned on by the user.
  */
 /**
  * The weather the scene behind the page shows: the place's own ([Auto]) or one picked to see
@@ -68,6 +72,8 @@ class WeatherModel(
     val warningService: WarningService = WarningService.None,
     /** The rain radar, offered for the places it covers; `null` for none. */
     val radar: WeatherRadar? = null,
+    /** Looks at the weather while the app is closed, for its notifications; `null` where nothing can. */
+    private val planner: NoticePlanner? = null,
 ) : Entity() {
     /** The screens, [WeatherScreen.Home] at the bottom. */
     val nav = Nav<WeatherScreen>(WeatherScreen.Home)
@@ -166,6 +172,35 @@ class WeatherModel(
     fun useUnits(units: WeatherUnits) {
         this.units = units
         settings[UNITS] = units.line()
+    }
+
+    /** Which notifications the user turned on ([WeatherNotices]); none before that. */
+    var notices: NoticeChoices by state(WeatherNotices.choices(settings))
+        private set
+
+    /** Whether the app can send notifications here: a platform that looks at the weather while the app is closed. */
+    val canNotify: Boolean get() = planner != null
+
+    /**
+     * Sends the notifications of [choices] from now on. What is turned off goes from the screen
+     * too, and is told anew when it is turned on again.
+     */
+    fun useNotices(choices: NoticeChoices) {
+        val gone = WeatherNotices.turnedOff(notices, choices, settings)
+        notices = choices
+        WeatherNotices.keep(settings, choices)
+        planner?.plan(choices, gone)
+    }
+
+    /**
+     * What is to tell now about the place the app shows ([WeatherNotices.due]), from the forecast
+     * kept; [zoneOffset] is how far the phone's clock is ahead of UTC, in seconds. It is told
+     * once: the platform posts what this returns.
+     */
+    fun noticesDue(zoneOffset: Int): NoticesDue {
+        val place = place ?: return NoticesDue(emptyList(), emptyList())
+        now = clock()
+        return WeatherNotices.due(notices, place, forecasts[place.id], warningsFor(place), units, settings, now, zoneOffset)
     }
 
     /** The search on [WeatherScreen.Places]. */
@@ -275,10 +310,12 @@ class WeatherModel(
     /**
      * Fetches the forecasts of all places shown, or, without [force], only those older than
      * [STALE_MILLIS]. A place whose fetch fails keeps what it had, and [offline] says so.
+     * With [only], that place alone: a look in the background asks for no more than it tells.
      */
-    fun refresh(force: Boolean = true) {
+    fun refresh(force: Boolean = true, only: Place? = null) {
         now = clock()
         val due = shown.filter { place ->
+            if (only != null && place.id != only.id) return@filter false
             val forecast = forecasts[place.id]
             place.id !in loading && (force || forecast == null || now - forecast.fetched > STALE_MILLIS)
         }
@@ -399,18 +436,50 @@ class WeatherModel(
         refresh(force = false)
     }
 
-    /** Removes [place] from the list, with its kept forecast. */
+    /** What was just taken off the list, and the way back. */
+    val said = Said()
+
+    /** Removes [place] from the list, with its kept forecast; [said] offers to put it back. */
     fun remove(place: Place) {
+        val at = places.indexOfFirst { it.id == place.id }
+        if (at < 0) return
+        val keptForecast = settings[KEPT + place.id]
+        val keptWarnings = settings[KEPT_WARNINGS + place.id]
+        val forecast = forecasts[place.id]
+        val warned = warnings[place.id]
+        val wasSelected = selected == place.id
         places = places.filter { it.id != place.id }
         settings.setLines(PLACES, places.map { it.line() })
         settings.remove(KEPT + place.id)
         settings.remove(KEPT_WARNINGS + place.id)
         forecasts = forecasts - place.id
         warnings = warnings - place.id
-        if (selected == place.id) {
+        if (wasSelected) {
             selected = shown.firstOrNull()?.id ?: Place.HERE
             settings[SELECTED] = selected
         }
+        val next = selected
+        said.tell("${place.name} removed") {
+            // Found and added again meanwhile, it is there already.
+            if (places.any { it.id == place.id }) return@tell
+            places = places.toMutableList().apply { add(at.coerceAtMost(size), place) }
+            settings.setLines(PLACES, places.map { it.line() })
+            settings[KEPT + place.id] = keptForecast
+            settings[KEPT_WARNINGS + place.id] = keptWarnings
+            if (forecast != null) forecasts = forecasts + (place.id to forecast)
+            if (warned != null) warnings = warnings + (place.id to warned)
+            // Shown again as well, unless another one was chosen since.
+            if (wasSelected && selected == next) {
+                selected = place.id
+                settings[SELECTED] = selected
+            }
+            refresh(force = false)
+        }
+    }
+
+    override fun release() {
+        said.release()
+        super.release()
     }
 
     /** How old [forecast] is, as the app says it: "Updated just now", "Updated 25 min ago". */

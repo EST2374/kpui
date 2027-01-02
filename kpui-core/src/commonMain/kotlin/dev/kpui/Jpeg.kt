@@ -3,6 +3,15 @@ package dev.kpui
 import kotlin.math.max
 import kotlin.math.min
 
+/**
+ * The most pixels a picture may have that kpui reads itself (JPEG and WebP on the native desktop
+ * and in the browser): 8192 by 8192, more than a camera of 64 megapixels takes and 256 MB once it
+ * is read. A file can say any size, and how large it is itself is no answer to that alone: one of
+ * half a megabyte may stand for gigabytes. The readers of PNG in kpui-native and kpui-web have the
+ * same limit.
+ */
+internal const val MAX_PICTURE_PIXELS = 1L shl 26
+
 /** Whether [bytes] begin as a JPEG file does. */
 internal fun isJpeg(bytes: ByteArray): Boolean =
     bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
@@ -223,9 +232,8 @@ internal class JpegReader(private val data: ByteArray) {
         }
         // A few bytes can claim any size. Nothing real says less than a bit for 64 pixels.
         val pixels = width.toLong() * height
-        require(pixels * 4 <= Int.MAX_VALUE && pixels <= (1L shl 20) + 1024L * data.size) {
-            "A JPEG image that claims $width by $height pixels in ${data.size} bytes"
-        }
+        require(pixels <= (1L shl 20) + 1024L * data.size) { "A JPEG image that claims $width by $height pixels in ${data.size} bytes" }
+        require(pixels <= MAX_PICTURE_PIXELS) { "A JPEG image of $width × $height pixels is too large" }
         this.progressive = progressive
         components = List(count) { i ->
             val p = from + 6 + 3 * i

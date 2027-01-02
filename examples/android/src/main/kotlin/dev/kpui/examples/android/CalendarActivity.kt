@@ -57,7 +57,7 @@ class CalendarActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        follow(intent)
+        follow(intent, again = true)
     }
 
     override fun onResume() {
@@ -81,14 +81,14 @@ class CalendarActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun follow(intent: Intent?) {
+    private fun follow(intent: Intent?, again: Boolean = false) {
         intent ?: return
         intent.getStringExtra(LINK)?.let { link ->
             intent.removeExtra(LINK)
             model.openLink(link)
             return
         }
-        file(intent)?.let { uri ->
+        file(intent, again)?.let { uri ->
             model.importFile(name(uri)) { withContext(Dispatchers.IO) { read(uri) } }
             return
         }
@@ -108,9 +108,8 @@ class CalendarActivity : Activity() {
     }
 
     // The calendar file another app opens with this one, or shares with it.
-    @Suppress("DEPRECATION")
-    private fun file(intent: Intent): Uri? = when (intent.action) {
-        Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    private fun file(intent: Intent, again: Boolean): Uri? = when (intent.action) {
+        Intent.ACTION_SEND -> givenFiles(intent, again).firstOrNull()
         Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme == "content" && it.authority != CalendarContract.AUTHORITY }
         else -> null
     }?.takeIf { it.scheme == "content" }

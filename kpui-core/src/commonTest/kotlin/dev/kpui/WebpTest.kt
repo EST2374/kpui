@@ -74,4 +74,27 @@ class WebpTest {
         val message = assertFailsWith<IllegalArgumentException> { webpImage(huge) }.message
         assertTrue("16384 × 16384" in message.orEmpty(), message)
     }
+
+    @Test
+    fun aPictureLargerThanAnAppCanHoldIsRefusedHoweverLargeItsFileIs() {
+        // Lossless and lossy, 8200 pixels a side, in files that could be as many pixels.
+        val lossless = ByteArray(40_000)
+        val lossy = ByteArray(40_000)
+        for ((bytes, tag) in listOf(lossless to "VP8L", lossy to "VP8 ")) {
+            "RIFF".encodeToByteArray().copyInto(bytes)
+            "WEBP$tag".encodeToByteArray().copyInto(bytes, 8)
+            val size = bytes.size - 20
+            for (i in 0 until 4) bytes[16 + i] = (size shr (8 * i)).toByte()
+        }
+        val sides = 8199 or (8199 shl 14)
+        lossless[20] = 0x2F
+        for (i in 0 until 4) lossless[21 + i] = (sides shr (8 * i)).toByte()
+        // A frame that is shown, its mark, and its sides.
+        val head = intArrayOf(0x10, 0, 0, 0x9D, 0x01, 0x2A, 8200 and 0xFF, 8200 shr 8, 8200 and 0xFF, 8200 shr 8)
+        for (i in head.indices) lossy[20 + i] = head[i].toByte()
+        for (bytes in listOf(lossless, lossy)) {
+            val message = assertFailsWith<IllegalArgumentException> { webpImage(bytes) }.message
+            assertTrue("8200 × 8200 pixels is too large" in message.orEmpty(), message)
+        }
+    }
 }

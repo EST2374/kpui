@@ -56,7 +56,7 @@ are believed to work but have to be tried on the S24 first (SE0).
 | Wi-Fi | State; the networks around with signal and security (`getScanResults`, location is granted); the current network's details; the Wi-Fi panel as a sheet over kpui | — | On and off, joining a network with its password, forgetting one (shell: `cmd wifi`) | Saved networks of other apps, without B2 |
 | Bluetooth | State; turning it on through the system's small dialog (`ACTION_REQUEST_ENABLE`, since `enable()` fails for apps from API 33); paired devices, a scan and pairing a new one (runtime permission "Nearby devices"); the phone's Bluetooth name | — | Turning it off; connecting and disconnecting a paired headset (shell, *check*) | Connecting audio profiles, without B2 (`BLUETOOTH_PRIVILEGED`) |
 | Mobile data | State (`isDataEnabled`), SIM and carrier names | Data used per day and per app (`NetworkStatsManager` with usage access) | On and off (shell: `svc data`); roaming (secure, *check*) | Managing SIMs and eSIM profiles, preferred network type |
-| Airplane mode | State | — | On and off (shell: `cmd connectivity airplane-mode`, which the S24 already obeys in tests); writing the setting with secure alone does not tell the radios | Without B2 |
+| Aeroplane mode | State | — | On and off (shell: `cmd connectivity airplane-mode`, which the S24 already obeys in tests); writing the setting with secure alone does not tell the radios | Without B2 |
 | NFC | State; the NFC panel as a sheet | — | On and off (shell: `svc nfc`) | Without B2; the payment default (a role page) |
 | Location | State | — | On and off (secure: `location_mode`, *check* on Android 17; shell: `cmd location set-location-enabled`) | Which other apps may use it |
 

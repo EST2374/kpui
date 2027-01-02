@@ -208,7 +208,7 @@ class MessagesMmsTest {
         val (window, model) = open(store)
         window.openConversation(2)
         val id = model.messages.last().id
-        assertTrue(window.shows("Picture message · 47 KB"))
+        assertTrue(window.shows("Picture message · 48 KB"))
         assertTrue(window.shows("Tap to download"))
         window.click("fetch-$id")
         window.advance(0)

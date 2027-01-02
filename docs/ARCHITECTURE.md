@@ -383,6 +383,14 @@ of keys from the root: the value given to `id(...)`, or the element's index amon
 with every `View` contributing itself as a key. Positional ids are enough for static layouts;
 items of a list that can reorder should get an explicit `id`.
 
+`movableId(...)` is for an element that changes its container, as the parts of a screen do when
+another arrangement of it is chosen: its id counts from the view around it and leaves out the
+containers between, so its state, the focus and the state of everything in it go along. Such an
+`ElementId` still knows its `parent`, which keys and focus go outwards by; two equal ones can
+therefore have different elements around them (`ElementId.isPlacedAs`). A cached view inside a
+moved element renders again, since its elements hold the old way outwards, and a state holds the
+id it was asked for with last, not the one it was made with.
+
 ## Virtualised lists
 
 Two elements build only the rows in view. `uniformList` takes one row height, so the rows in
@@ -416,6 +424,14 @@ measured. After painting, the list records the rows' heights as laid out, the ge
 where the offset ended up (kept within the range, maybe moved by a `ScrollHandle`), and asks
 for another frame if rows are missing at an edge: on the first frame, which guesses the size
 from the window's, after a jump into rows never seen, or when the list got a new size.
+
+Both lists lay the rows in view out near the top, wherever they are scrolled to: a million rows
+down a `Float`, which layout and painting count in, has no room for parts of a pixel (2^24
+pixels are 700,000 rows of 24), so small steps would be lost and the rows would stand unevenly. The
+filler above therefore leaves out what is far above, in steps of 65,536 pixels
+(`Div.leftOutAbove`), and the one below is taller by as much, so that the content keeps its
+height. The scroll offset and its range are kept as `Double`s in the `ElementState`
+(`offsetY`, `rangeY`), and `scrollY` is the offset rounded to the `Float` its API has.
 
 `Div.prepare` runs after the element's own text style and inherited values are in place, so a
 row measured there sees what it sees when it is laid out with the others. Heights are kept per
@@ -1022,8 +1038,12 @@ Android can end.
 A desktop program has no identity the system gives it and names itself once:
 `DesktopStorage.install("my-app")` sets both hosts (files in `$XDG_CONFIG_HOME/my-app`,
 `~/Library/Application Support` or `%APPDATA%`). So does a page, with
-`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`, and there is
-no place for secrets, since what a script can read, any script of the site can.
+`BrowserStorage.install("my-app")`: settings go into the browser's `localStorage`. Secrets get
+no place by that, since what a script can read, any script of the site can. A page that serves
+no scripts but its own can ask for one, `BrowserStorage.keepSecrets("my-app")`: `BrowserSecrets`
+encrypts each value under a WebCrypto key that the browser hands out to no script, and keeps key
+and values in IndexedDB. Nothing readable is in the storage then, and nothing a script sends away
+opens what is kept later; clearing the site's data loses all of it.
 
 A native program does the same with kpui-native's `NativeStorage.install("my-app")`. Its
 `FileSettingsHost` and `SecretServiceSecrets` keep to the JVM's folder, files and keyring entries,
@@ -1522,6 +1542,29 @@ the window loses the focus. An app that sets a rate for its window itself keeps 
 screen really is that slow, a canvas is woken half a refresh before its time, not the usual 4 ms:
 with those a phone on its battery drew one picture in nine too few, since a timer that comes too
 late for a refresh waits 33 ms for the next.
+
+### Fewer frames to save power
+
+On the desktop an app can ask for the opposite: `Window.maxFrameRate` is the most frames a
+second the window draws while something in it keeps moving, 0 for as many as the screen shows.
+The editor sets 30 while the system's power profile is "power saver", as its settings say: a
+text that scrolls at 120 frames a second costs four times the frames of one at 30, and each
+costs the CPU and the GPU work.
+
+What is limited are frames that follow one another. The window keeps when the next one may
+start (`frameDueNanos`), a step of `1 / maxFrameRate` after the last; a frame that comes within
+a step of its time keeps the steps, so that a timer which fires a millisecond late does not
+slow the rate, and one that comes later starts them anew. So the first frame after a pause is
+never held back. Nor is the frame after a key, typed text, or a button pressed or let go
+(`showAtOnce`): what the user does shows as soon as without a limit, also in the middle of an
+animation. Moving the pointer, the wheel and a key that is held do not count as that.
+
+The window cannot hold a frame back itself, since it is the host that draws. A host asks
+`Window.frameWaitNanos()` when it is about to draw for a request and waits that long: the AWT
+window with a Swing timer (`HeldFrames`, which lets a frame through at once when input ended
+the wait), the SDL window in its loop (`SdlWindow.drawIfWanted`). The frames a host draws for
+its own reasons, a window that is resized or uncovered, are not held. Android and the browser
+draw in the screen's own step and do not follow the limit.
 
 ### 3D in a canvas (roadmap K16)
 
@@ -2351,13 +2394,36 @@ is the process-wide `Themes` that every window starts with. `window.themes = The
 one window its own; `themed(theme) { }` and `themed(themes) { }` add a `Div` with its own, for
 part of a window, and give its text the theme's colour, which text otherwise inherits from the
 box around it; and `surface(themes) { }` is the root of an app that brings its look along,
-which is how the chat and the music player keep theirs in one process. `themes()` in `render`
+which is how the chat and the camera keep theirs in one process. `themes()` in `render`
 returns the pair in effect, for a settings page to switch.
 
 What `surface` knows about the look behind the system bars (dark or light, the window colour)
 goes to the window being drawn (`reportContentBehindBars`), not to process-wide state: two
 windows or activities with different themes would otherwise overwrite each other's in every
 frame, each write rendering every view of both again.
+
+### Skins
+
+`kpui-skin` lets a file decide how an app's screen looks and is arranged, while the app runs
+(`docs/SKINS.md`). Four parts, each of which knows only the one before it:
+
+- **The contract** (`SkinContract`): the names of what an app shows, its slots, and its own look as a
+  manifest. An app writes one as an object.
+- **The manifest** (`SkinManifest`, `SkinReader`): data classes and the JSON they are read from, with
+  kotlinx.serialization. Reading is where types, names and ranges are checked; a part that is wrong is
+  left out with an issue, and what is left out is the app's own (`ResolvedSkin`).
+- **The engine** (`skinned`): turns an arrangement into the usual elements, each slot connected to the
+  app by `bind`. A slot has a `movableId`, so with another arrangement it is the same element in
+  another box and keeps its `ElementState`. `SkinHost` holds the choice in a `state` of its own, and
+  `SkinThemes` makes it a theme, so a switch is one assignment and an ordinary new render. A `Page` is the
+  components' `underTop` with its bars at either end and where the skin has them: the engine adds up their
+  heights and hands them to the part that scrolls (`SlotLook.inset`). A part that is ordered by numbers, as the
+  launcher's pages are, has to know its box before anything is laid out: `Rooms` works the boxes out of the
+  arrangement (`SlotLook.box`, `BoundScreen.boxOf`), and `WallpaperTest` compares them with the real layout.
+- **The validator** (`SkinValidator`) uses the engine itself: it lays the screen out in a `Window` whose
+  host shows nothing and asks it for the boxes of the slots. So what was measured is what is drawn, however
+  an arrangement is nested. Its text system knows no fonts, or a skin would pass on one machine and fail
+  on the next.
 
 ### Behind the system's bars
 

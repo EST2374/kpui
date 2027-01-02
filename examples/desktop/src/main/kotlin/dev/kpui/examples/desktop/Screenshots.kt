@@ -40,10 +40,7 @@ import dev.kpui.examples.apps.launcher.PinRequestView
 import dev.kpui.examples.apps.launcher.SampleCatalog
 import dev.kpui.examples.apps.launcher.SampleWidgets
 import dev.kpui.examples.apps.launcher.WallpaperTone
-import dev.kpui.examples.apps.music.MusicModel
-import dev.kpui.examples.apps.music.MusicView
-import dev.kpui.examples.apps.music.Page
-import dev.kpui.examples.apps.music.musicThemes
+import dev.kpui.examples.apps.launcher.launcherSkins
 import dev.kpui.examples.apps.SampleDates
 import dev.kpui.examples.apps.contacts.Contact
 import dev.kpui.examples.apps.contacts.ContactSource
@@ -59,6 +56,7 @@ import dev.kpui.examples.apps.phone.SampleCallControl
 import dev.kpui.examples.apps.phone.PhoneModel
 import dev.kpui.examples.apps.phone.PhoneTab
 import dev.kpui.examples.apps.phone.PhoneView
+import dev.kpui.examples.apps.phone.phoneSkins
 import dev.kpui.examples.apps.phone.phoneThemes
 import dev.kpui.examples.apps.toolbox.AppIcon
 import dev.kpui.examples.apps.toolbox.AppIconLayer
@@ -216,15 +214,22 @@ private fun launcherShots(shot: Shot) {
         catalog: SampleCatalog = SampleCatalog(),
         guide: Boolean = false,
         runner: CommandRunner? = null,
+        skin: String = "kpui",
+        mode: ThemeMode = ThemeMode.Dark,
         interact: (HeadlessWindow, LauncherModel) -> Unit = { _, _ -> },
     ) {
+        // Its own look is always dark; a skin goes by the system.
+        SystemAppearance.isDark = mode == ThemeMode.Dark && skin != "kpui"
+        val skins = launcherSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
         val model = LauncherModel(
             catalog, LauncherClock { "09:41" to "Wednesday, 2 December" }, store = MemoryStore(layout), guideNewUsers = guide, commandRunner = runner,
         )
-        shot(name, width, height, ThemeMode.Dark, { LauncherView(model) }) { window ->
+        shot(name, width, height, mode, { LauncherView(model, skins = skins) }) { window ->
+            if (name == "launcher-skins") skins.open()
             interact(window, model)
             window.renderPng()
         }
+        SystemAppearance.isDark = false
     }
     launcher("launcher-home")
     launcher("launcher-home-light") { _, model -> model.wallpaperTone = WallpaperTone.Light }
@@ -422,7 +427,7 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-remove-page") { window, model ->
         model.startEditing()
         window.renderPng()
-        window.window.click("remove-page")
+        window.window.click("edit.remove-page")
         window.advance(600)
     }
     // The clock lifted in the edit mode and carried down the page, where two rows are free.
@@ -552,6 +557,21 @@ private fun launcherShots(shot: Shot) {
     launcher("launcher-folder-open", layout = withFolder) { _, model ->
         model.openFolder("folder:1")
     }
+    // The same in the skins that come with it (docs/SKINS.md).
+    for (skin in listOf("Paper", "Rail", "Mono")) {
+        val shot = "launcher-skin-${skin.lowercase()}"
+        launcher(shot, skin = skin, mode = ThemeMode.Light)
+        launcher("$shot-dark", skin = skin) { _, model -> model.badges = mapOf("sample.mail" to 12, "sample.phone" to 3) }
+        launcher("$shot-light-wallpaper", skin = skin, mode = ThemeMode.Light) { _, model -> model.wallpaperTone = WallpaperTone.Light }
+        launcher("$shot-edit", skin = skin, mode = ThemeMode.Light) { _, model -> model.startEditing() }
+        launcher("$shot-drawer", skin = skin, mode = ThemeMode.Light) { window, model -> model.openDrawer(); window.advance(600) }
+        launcher("$shot-search", skin = skin, mode = ThemeMode.Light) { window, model -> model.openDrawer(); model.search("ma"); window.advance(600) }
+        launcher("$shot-landscape", 844, height = 390, skin = skin, mode = ThemeMode.Light)
+        launcher("$shot-landscape-drawer", 844, height = 390, skin = skin, mode = ThemeMode.Light) { window, model -> model.openDrawer(); window.advance(600) }
+        launcher("$shot-folder", layout = withFolder, skin = skin, mode = ThemeMode.Light) { window, model -> model.openFolder("folder:1"); window.advance(600) }
+        launcher("$shot-remove", skin = skin, mode = ThemeMode.Light) { window, model -> model.startEditing(); window.renderPng(); window.window.click("edit.remove-page"); window.advance(600) }
+    }
+    launcher("launcher-skins", mode = ThemeMode.Light)
     // A folder of 21 apps: its panel is as large as one of sixteen, with a mark for the scrolling.
     val many = SampleCatalog().apps().map { it.id }.filter { it != "sample.mail" }.take(21)
     val withManyApps = "kpui-launcher 2\ndock sample.phone sample.messages sample.browser\n" +
@@ -728,7 +748,7 @@ private fun overlayShots(shot: Shot) {
 private typealias Shot = (String, Int, Int, ThemeMode, (ThemeMode) -> View, (HeadlessWindow) -> Unit) -> Unit
 
 /**
- * The chat and the music player. Their models wait with `delay`, so on the shot's clock a shot
+ * The chat and the other apps. Their models wait with `delay`, so on the shot's clock a shot
  * shows the same moment every run. Each brings its own themes, in the shot's mode.
  */
 private fun appShots(shot: Shot) {
@@ -745,6 +765,11 @@ private fun appShots(shot: Shot) {
         window.renderPng()
     }
     shot("chat-phone", 390, 800, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) {}
+    // Scrolled: the search stays in the bar, the filters go with the chats.
+    shot("chat-phone-scrolled", 390, 600, ThemeMode.Light, { ChatView(ChatModel(), chatThemes(it)) }) { window ->
+        window.window.scroll(195f, 400f, 0f, 160f)
+        window.advance(400)
+    }
     val phone = ChatModel().apply { select("1") }
     shot("chat-phone-open", 390, 800, ThemeMode.Dark, { ChatView(phone, chatThemes(it)) }) {}
     // A search in the list: the pill with its cross, and the chats that match.
@@ -759,6 +784,16 @@ private fun appShots(shot: Shot) {
         }
     }
     phone("chat-phone-group") { _, model -> model.select("2") }
+    phone("chat-phone-delete") { window, model ->
+        model.select("1")
+        window.renderPng()
+        val mine = model.chats.first { it.id == "1" }.messages.last { it.mine && it.isOut }.id
+        val at = window.boundsOf(mine).center
+        window.window.mouseDown(at.x, at.y, dev.kpui.MouseButton.Right)
+        window.window.mouseUp(at.x, at.y, dev.kpui.MouseButton.Right)
+        window.renderPng()
+        window.click("delete")
+    }
     phone("chat-phone-menu", ThemeMode.Dark) { window, model ->
         model.select("1")
         window.renderPng()
@@ -1078,6 +1113,11 @@ private fun appShots(shot: Shot) {
         model.showAudio(listOf(AudioRoute.Earpiece, buds, AudioRoute.Speaker), buds)
     }
     calls("phone-call-two") { two(it) }
+    calls("phone-call-keypad") { model ->
+        model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since)
+        model.keypadOpen = true
+        for (key in "1204") model.tone(key)
+    }
     calls("phone-call-two-sideways", 780, 360) { two(it) }
     calls("phone-call-routes") { model ->
         model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since, canAdd = true)
@@ -1132,6 +1172,22 @@ private fun appShots(shot: Shot) {
             window.advance(0)
         }
     }
+    // On a wide window: the rail with the tabs, the list and the contact beside each other, and the keypad of a phone held sideways.
+    fun phoneBeside(name: String, width: Int, height: Int, mode: ThemeMode, page: PhoneTab, contact: Long? = null) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        }).apply { tab = page }
+        shot(name, width, height, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
+            model.resume()
+            window.advance(0)
+            if (contact != null) model.open(model.contacts.contacts.first { it.id == contact })
+            window.advance(400)
+        }
+    }
+    phoneBeside("phone-wide", 1100, 720, ThemeMode.Light, PhoneTab.Contacts, contact = 2)
+    phoneBeside("phone-wide-recents-dark", 1100, 720, ThemeMode.Dark, PhoneTab.Recents)
+    phoneBeside("phone-sideways-keypad", 844, 390, ThemeMode.Light, PhoneTab.Keypad)
     contactPage("phone-contact", ThemeMode.Light, 2)
     contactPage("phone-contact-dark", ThemeMode.Dark, 1)
     // One with a photo: the light behind it is the photo's own colour.
@@ -1187,11 +1243,56 @@ private fun appShots(shot: Shot) {
         shot(name, 390, 800, mode, { PhoneView(model, phoneThemes(it)) }) { window ->
             model.resume()
             window.advance(0)
-            for (key in keys) window.click("key-$key")
+            for (key in keys) window.click("dial.key.$key")
         }
     }
     keypad("phone-keypad", ThemeMode.Light, "26")
     keypad("phone-keypad-dark", ThemeMode.Dark, "0151")
+    // The dial pad and a call in every skin (docs/SKINS.md), and the page they are chosen on.
+    fun inSkin(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, interact: (HeadlessWindow) -> Unit = {}) {
+        val model = PhoneModel(object : PlatformAsker {
+            override suspend fun <A> ask(request: PlatformRequest<A>): A = request.fallback
+            override suspend fun openSettings() {}
+        })
+        val skins = phoneSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
+        shot(name, width, height, mode, { PhoneView(model, phoneThemes(it), skins = skins) }) { window ->
+            model.resume()
+            window.advance(0)
+            for (key in "26") window.click("dial.key.$key")
+            interact(window)
+        }
+    }
+    fun callInSkin(name: String, skin: String, width: Int = 390, height: Int = 800, arrange: (CallModel) -> Unit) {
+        val model = CallModel(SampleDates())
+        val skins = phoneSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
+        shot(name, width, height, ThemeMode.Dark, { CallView(model, skins = skins) }) { window ->
+            arrange(model)
+            window.settle()
+        }
+    }
+    for (skin in listOf("Paper", "Handset", "Board")) {
+        val name = "phone-skin-${skin.lowercase()}"
+        inSkin(name, skin, ThemeMode.Light)
+        callInSkin("$name-ringing", skin) { it.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Ringing) }
+        callInSkin("$name-two", skin) { two(it) }
+        callInSkin("$name-keypad", skin) { model ->
+            model.show(SampleCallControl(), "0650 1234567", "Anna Berg", CallPhase.Active, connectedAt = since)
+            model.keypadOpen = true
+            for (key in "1204") model.tone(key)
+        }
+    }
+    inSkin("phone-skin-board-dark", "Board", ThemeMode.Dark)
+    inSkin("phone-skin-board-sideways", "Board", ThemeMode.Light, 780, 360)
+    callInSkin("phone-skin-handset-sideways", "Handset", 780, 360) { two(it) }
+    inSkin("phone-skins", "Handset", ThemeMode.Light) { window ->
+        window.click("tab-recents")
+        window.click("phone-look")
+    }
+    // One that somebody sent as a file, as it is shown before it is added.
+    inSkin("phone-skin-offer", "kpui", ThemeMode.Light) { window ->
+        window.dropFiles("dial.key.5", files = listOf(harbour("phone", "")))
+        window.settle()
+    }
     // The recent calls (T2), one row open in the dark one.
     fun recents(name: String, mode: ThemeMode, openFirst: Boolean, missedOnly: Boolean = false, query: String = "") {
         val model = PhoneModel(object : PlatformAsker {
@@ -1537,6 +1638,8 @@ private fun appShots(shot: Shot) {
     calculator("calculator-scientific", 390, 800, ThemeMode.Light, listOf("1", "0", "nCr", "3", "+", "log₂", "6", "4"), scientific = true, group = "More")
     calculator("calculator-scientific-dark", 390, 800, ThemeMode.Dark, listOf("sin⁻¹", "0", ".", "5"), scientific = true, second = true)
     calculator("calculator-programmer", 390, 800, ThemeMode.Light, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
+    calculator("calculator-programmer-landscape", 800, 390, ThemeMode.Dark, listOf("f", "f", "<<", "4", "XOR", "a"), programmer = true)
+    calculator("calculator-history-landscape", 800, 390, ThemeMode.Light, listOf("1", "2", "×", "3", "=", "8", "4", "÷", "7", "="), history = true)
     // The same calculation in every skin (docs/SKINS.md), and the page they are chosen on.
     fun skinned(name: String, skin: String, mode: ThemeMode, width: Int = 390, height: Int = 800, prepare: dev.kpui.examples.apps.calculator.CalculatorModel.() -> Unit = {}, interact: (HeadlessWindow) -> Unit = {}) {
         val model = dev.kpui.examples.apps.calculator.CalculatorModel()
@@ -1551,9 +1654,35 @@ private fun appShots(shot: Shot) {
     skinned("calculator-skin-pocket", "Pocket", ThemeMode.Light)
     skinned("calculator-skin-pocket-landscape", "Pocket", ThemeMode.Light, 800, 390)
     skinned("calculator-skin-pocket-converter", "Pocket", ThemeMode.Light, prepare = { converter.open = true; converter.press("2") })
+    skinned("calculator-skin-pocket-scientific", "Pocket", ThemeMode.Light, prepare = { scientific = true; inverse = true; degrees = true })
+    skinned("calculator-skin-pocket-programmer", "Pocket", ThemeMode.Light, prepare = { programmer.open = true; for (key in listOf("7", "7", "AND", "5", "1")) programmer.press(key) })
+    skinned("calculator-skin-pocket-programmer-landscape", "Pocket", ThemeMode.Light, 800, 390, prepare = { programmer.open = true; for (key in listOf("7", "NOT")) programmer.press(key) })
+    skinned("calculator-skin-paper-small", "Paper", ThemeMode.Dark, 360, 592, prepare = { scientific = true })
+    skinned("calculator-skin-till-roll", "Till roll", ThemeMode.Light, prepare = { press("="); for (key in listOf("8", "4", "÷", "7")) press(key); press("="); for (key in listOf("1", "9", "×", "3", "+", "4", "0")) press(key) })
+    skinned("calculator-skin-till-roll-history", "Till roll", ThemeMode.Dark, prepare = { press("="); historyOpen = true })
     skinned("calculator-skin-numpad", "Numpad", ThemeMode.Light)
     skinned("calculator-skin-numpad-dark", "Numpad", ThemeMode.Dark, prepare = { scientific = true })
-    skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("skin") }
+    skinned("calculator-skins", "Paper", ThemeMode.Light) { it.click("tools.look") }
+    // One that somebody sent as a file: before it is added, among the others, and with a fault.
+    fun sent(window: HeadlessWindow, file: PickedFile = harbour("calculator", HARBOUR_KEYS)) {
+        window.dropFiles("display.primary", files = listOf(file))
+        window.settle()
+    }
+    fun added(window: HeadlessWindow) {
+        sent(window)
+        window.click("skin-add")
+        window.settle()
+        window.click("tools.look")
+    }
+    skinned("calculator-skin-offer", "kpui", ThemeMode.Light) { sent(it) }
+    skinned("calculator-skin-added-dark", "kpui", ThemeMode.Dark, interact = ::added)
+    skinned("calculator-skin-added-tablet", "kpui", ThemeMode.Light, 900, 1000, interact = ::added)
+    skinned("calculator-skin-removed", "kpui", ThemeMode.Light) { window ->
+        added(window)
+        window.settle()
+        window.click("remove-com.example.harbour")
+    }
+    skinned("calculator-skin-fault", "kpui", ThemeMode.Light) { sent(it, harbour("calculator", HARBOUR_KEYS.replace("\"keypad.sign\"", "\"keypad.sing\""), ink = "#e0e6ea")) }
     // The unit converter: a value typed, its result in the other unit, the categories as chips
     // and the digit keys under it.
     run {
@@ -1561,6 +1690,7 @@ private fun appShots(shot: Shot) {
         model.converter.open = true
         for (key in listOf("2", "5", "0")) model.converter.press(key)
         shot("calculator-converter", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
+        shot("calculator-converter-landscape", 800, 390, ThemeMode.Light, { dev.kpui.examples.apps.calculator.CalculatorView(model, dev.kpui.examples.apps.calculator.calculatorThemes(it), dev.kpui.examples.apps.calculator.NumberSymbols.English) }) {}
     }
 
     // The clock (W1): alarms, the alarm's editor with its dial, the world clock, the stopwatch
@@ -1610,6 +1740,16 @@ private fun appShots(shot: Shot) {
         m.tab = dev.kpui.examples.apps.clock.ClockTab.World
         listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
     })
+    // One taken off the list, with the way back.
+    clock("clock-world-removed", ThemeMode.Light, { m, _ ->
+        m.tab = dev.kpui.examples.apps.clock.ClockTab.World
+        listOf("America/New_York", "Asia/Tokyo", "Europe/London", "Australia/Sydney").forEach(m::addCity)
+    }) { window ->
+        window.click("city-Asia/Tokyo")
+        window.settle()
+        window.clickText("Remove")
+        window.settle()
+    }
     clock("clock-stopwatch-dark", ThemeMode.Dark, { m, t ->
         m.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch
         m.stopwatchToggle()
@@ -1709,6 +1849,7 @@ private fun appShots(shot: Shot) {
         }
     }
     calendar("calendar-month-wide", 1100, 720, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month)
+    calendar("calendar-sideways", 844, 390, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     calendar("calendar-week-wide-dark", 1100, 720, ThemeMode.Dark, dev.kpui.examples.apps.calendar.CalendarPage.Week)
     fun dev.kpui.examples.apps.calendar.CalendarModel.dentist() = open(on(today).first { it.title == "Dentist" })
     calendar("calendar-event", 390, 800, ThemeMode.Light, dev.kpui.examples.apps.calendar.CalendarPage.Month) { it.dentist() }
@@ -1987,10 +2128,15 @@ private fun appShots(shot: Shot) {
     // columns on a wide window; a note with Markdown to read, its table as a grid to write
     // in, its first toggle list folded away, and presented as slides; notes tinted in their
     // colours, in the list and open in the dark.
-    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null) {
-        val model = dev.kpui.examples.apps.notes.NotesModel()
+    fun notes(name: String, width: Int, height: Int, mode: ThemeMode, open: String? = null, read: Boolean = false, present: Int? = null, scroll: Float = 0f, fold: Boolean = false, colours: Map<String, dev.kpui.examples.apps.notes.NoteColor> = emptyMap(), taps: List<String> = emptyList(), title: String? = null, skin: String = "kpui", look: Boolean = false) {
+        // A phone's, which hands notes to other apps.
+        val model = dev.kpui.examples.apps.notes.NotesModel(platform = object : dev.kpui.examples.apps.notes.NotesPlatform {
+            override val canShare get() = true
+        })
+        val skins = dev.kpui.examples.apps.notes.notesSkins().also { host -> host.choose(host.skins.first { it.name == skin }) }
         for ((note, colour) in colours) model.setColor(note, colour)
-        shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
+        shot(name, width, height, mode, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it), skins = skins) }) { window ->
+            if (look) skins.open()
             model.start()
             window.advance(0)
             if (open != null) {
@@ -2032,8 +2178,8 @@ private fun appShots(shot: Shot) {
     notes("notes", 390, 800, ThemeMode.Light)
     notes("notes-checklist-dark", 390, 800, ThemeMode.Dark, open = "trip.md")
     notes("notes-long-title", 390, 800, ThemeMode.Light, open = "trip.md", title = "Weekend in Salzburg, with a day at the lakes of the Salzkammergut")
-    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("insert"))
-    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("insert", "insert-components"))
+    notes("notes-insert", 390, 800, ThemeMode.Light, open = "trip.md", taps = listOf("note.insert"))
+    notes("notes-insert-components", 390, 800, ThemeMode.Dark, open = "trip.md", taps = listOf("note.insert", "insert-components"))
     notes("notes-wide", 900, 700, ThemeMode.Light)
     notes("notes-table", 390, 800, ThemeMode.Light, open = "talk.md", scroll = 500f)
     notes("notes-markdown", 390, 1400, ThemeMode.Light, open = "talk.md", read = true)
@@ -2048,13 +2194,24 @@ private fun appShots(shot: Shot) {
     )
     notes("notes-coloured", 390, 800, ThemeMode.Light, colours = tints)
     notes("notes-coloured-dark", 390, 800, ThemeMode.Dark, open = "trip.md", colours = tints)
+    // The same in the skins that come with them (docs/SKINS.md).
+    for (skin in listOf("Paper", "Dock", "Index")) {
+        val name = "notes-skin-${skin.lowercase()}"
+        notes(name, 390, 800, ThemeMode.Light, skin = skin)
+        notes("$name-open", 390, 800, ThemeMode.Light, open = "trip.md", skin = skin)
+        notes("$name-read-dark", 390, 800, ThemeMode.Dark, open = "talk.md", read = true, skin = skin)
+        notes("$name-coloured-dark", 390, 800, ThemeMode.Dark, colours = tints, skin = skin)
+        notes("$name-wide", 900, 700, ThemeMode.Light, open = "trip.md", skin = skin)
+        notes("$name-low", 800, 360, ThemeMode.Light, open = "trip.md", skin = skin, colours = tints)
+    }
+    notes("notes-skins", 390, 800, ThemeMode.Light, skin = "Dock", look = true)
     // The export: the list's menu, and the bar that says how it went.
     run {
         val model = dev.kpui.examples.apps.notes.NotesModel()
         shot("notes-export", 390, 800, ThemeMode.Light, { dev.kpui.examples.apps.notes.NotesView(model, dev.kpui.examples.apps.notes.notesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
-            window.click("list-menu")
+            window.click("list.menu")
             window.advance(0)
         }
     }
@@ -2142,6 +2299,7 @@ private fun appShots(shot: Shot) {
         model.select(model.shown.indexOfFirst { model.line(it).message.contains("failed") })
     }
     logs("logs-phone", 390, 800, ThemeMode.Light) { model, _ -> model.filter("pool") }
+    logs("logs-phone-cleared", 390, 800, ThemeMode.Light) { model, _ -> model.clear() }
     // Half of a tiled screen: too narrow for the levels beside the field, so they get a row of their own.
     logs("logs-half", 736, 780, ThemeMode.Light) { model, _ -> model.append(dev.kpui.examples.apps.logs.SampleLogs.text(15_000)) }
     // W11's next steps: a line looked at with its Copy button, pressed once.
@@ -2225,7 +2383,10 @@ private fun appShots(shot: Shot) {
                     fileSwatch(file.name.hashCode() and 0xFFFF, width, height)
             }
         })
-        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates())
+        // A phone's, which hands files to other apps.
+        val model = dev.kpui.examples.apps.files.FilesModel(source, dates = dev.kpui.examples.apps.SampleDates(), platform = object : dev.kpui.examples.apps.files.FilesPlatform {
+            override val canShare get() = true
+        })
         shot(name, width, height, mode, { dev.kpui.examples.apps.files.FilesView(model, dev.kpui.examples.apps.files.filesThemes(it)) }) { window ->
             model.start()
             window.advance(0)
@@ -2242,7 +2403,13 @@ private fun appShots(shot: Shot) {
     files("files", 390, 800, ThemeMode.Light)
     files("files-camera", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera") }
     files("files-folder", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk") }
+    files("files-search-selected", 390, 800, ThemeMode.Light) {
+        it.query = "2026"
+        it.itemsOf(dev.kpui.examples.apps.files.FilesScreen.Home)!!.take(2).forEach { file -> it.toggle(file.path) }
+    }
     files("files-paste-dark", 390, 800, ThemeMode.Dark) { it.goTo("DCIM/Camera"); it.toggle("DCIM/Camera/20261205_183044.jpg"); it.takeSelection(move = true); it.goTo("Pictures") }
+    // What was just moved to the trash, at once and with the way back.
+    files("files-trashed", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.toggle("Download/kpui-gallery.apk"); it.deleteSelection() }
     files("files-trash", 390, 800, ThemeMode.Light) { it.goTo("Download"); it.toggle("Download/train-tickets.pdf"); it.deleteSelection(); it.dismissMessage(); it.openTrash() }
     // The camera's folder as a grid, and the details of a folder (W4).
     files("files-grid", 390, 800, ThemeMode.Light) { it.goTo("DCIM/Camera"); if (!it.grid) it.toggleGrid() }
@@ -2260,6 +2427,7 @@ private fun appShots(shot: Shot) {
         places: Boolean = false,
         search: String = "",
         units: dev.kpui.examples.apps.weather.WeatherUnits? = null,
+        removed: Boolean = false,
     ) {
         val service = dev.kpui.examples.apps.weather.SampleWeather { at }
         val model = dev.kpui.examples.apps.weather.WeatherModel(service, clock = { at })
@@ -2276,6 +2444,7 @@ private fun appShots(shot: Shot) {
                     model.search(search)
                     window.advance(dev.kpui.examples.apps.weather.WeatherModel.SEARCH_DELAY_MILLIS + 10)
                 }
+                if (removed) model.remove(model.places.last())
             }
         }
     }
@@ -2284,6 +2453,7 @@ private fun appShots(shot: Shot) {
     weather("weather-dark", ThemeMode.Dark, noon + 8 * 3_600_000L)
     weather("weather-places", ThemeMode.Light, noon, places = true)
     weather("weather-search-dark", ThemeMode.Dark, noon, places = true, search = "Gr")
+    weather("weather-place-removed", ThemeMode.Light, noon, places = true, removed = true)
     // Fahrenheit, miles an hour and inches (W5): the page, and the choices under the places.
     val us = dev.kpui.examples.apps.weather.WeatherUnits(
         dev.kpui.examples.apps.weather.TemperatureUnit.Fahrenheit,
@@ -2301,6 +2471,29 @@ private fun appShots(shot: Shot) {
         window.advance(0)
         window.renderFrame()
         window.window.scroll(195f, 400f, 0f, 420f)
+    }
+    // The weather's notifications (W5): the switches under the places, two of them on, and the dial
+    // for the hour of the day's weather.
+    for ((label, mode, dial) in listOf(Triple("weather-notifications", ThemeMode.Light, false), Triple("weather-notifications-dark", ThemeMode.Dark, false), Triple("weather-notifications-time", ThemeMode.Light, true))) {
+        val model = dev.kpui.examples.apps.weather.WeatherModel(
+            dev.kpui.examples.apps.weather.SampleWeather { noon }, clock = { noon }, warningService = dev.kpui.examples.apps.weather.SampleWarnings { noon },
+            planner = { _, _ -> },
+        )
+        shot(label, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            model.useNotices(dev.kpui.examples.apps.weather.NoticeChoices(summary = true, rain = true))
+            model.openPlaces()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            window.renderFrame()
+            // To the end of the page: the line under the switches says what they cost.
+            window.scrollTo("notice-warnings")
+            window.renderFrame()
+            window.window.scroll(195f, 400f, 0f, 400f)
+            if (dial) {
+                window.renderFrame()
+                window.click("notice-summary-time")
+            }
+        }
     }
     // The rain radar (W5): the way to it on the page, and its own page as a front comes in. Without
     // a map under the rain, which would come from a server.
@@ -2641,6 +2834,13 @@ private fun appShots(shot: Shot) {
         model.locate()
         window.advance(0)
         model.openSearch()
+    }
+    maps("maps-saved-removed", ThemeMode.Light) { model, window ->
+        savePlaces(model)
+        val home = model.savedPlaces.list.first()
+        model.choose(home.place)
+        window.advance(400)
+        model.savedPlaces.remove(home)
     }
     maps("maps-saved-on-map", ThemeMode.Light, zoom = 14f) { model, _ ->
         savePlaces(model)
@@ -3311,12 +3511,22 @@ private fun appShots(shot: Shot) {
         model.video!!.pause()
         model.video!!.seek(12_000, dragging = false)
     }
+    photo("photos-viewer-trashed") { model, _ -> model.trashShown() }
+    photo("photos-trashed") { model, window ->
+        model.back()
+        window.advance(400)
+        model.media.take(3).forEach(model::select)
+        window.renderFrame()
+        window.click("selection-trash")
+    }
     photo("photos-trash") { model, window ->
         repeat(5) {
             model.open(model.media.first())
             model.trashShown()
             window.advance(0)
         }
+        // Past the line that says so.
+        window.advance(5_000)
         model.back()
         model.openTrash()
         window.advance(0)
@@ -3324,6 +3534,8 @@ private fun appShots(shot: Shot) {
     photos("photos", 390, ThemeMode.Light)
     photos("photos-dark", 390, ThemeMode.Dark)
     photos("photos-wide", 1100, ThemeMode.Light)
+    photos("photos-wide-albums-dark", 1100, ThemeMode.Dark) { it.show(dev.kpui.examples.apps.gallery.GalleryTab.Albums) }
+    photos("photos-wide-selecting", 1100, ThemeMode.Light) { model -> model.media.take(3).forEach(model::select) }
     // Selecting (G7), and the grid pinched to three and to seven columns.
     photos("photos-selecting", 390, ThemeMode.Light) { model ->
         val today = model.dates.day(model.media.first().taken)
@@ -3503,27 +3715,6 @@ private fun appShots(shot: Shot) {
     cameraCode("camera-qr", "https://kpui.dev/docs/getting-started")
     cameraCode("camera-qr-wifi", "WIFI:T:WPA;S:Home network;P:secret;;")
 
-    fun music(name: String, width: Int, mode: ThemeMode, page: Page? = null, search: String = "") {
-        val model = MusicModel()
-        if (page != null) model.open(page)
-        model.search = search
-        shot(name, width, 800, mode, { MusicView(model, musicThemes(it)) }) { window ->
-            // The second song of the first playlist, 1:23 in. It starts here, not where the model
-            // is made: an entity's coroutines stay on the dispatcher of the first one, and the
-            // shot's clock is installed with its window.
-            model.play(1, 1)
-            window.advance(83_000)
-        }
-    }
-    music("music-dark", 1280, ThemeMode.Dark)
-    music("music-playlist", 1280, ThemeMode.Dark, Page.OfPlaylist(1))
-    music("music-light", 1280, ThemeMode.Light, Page.OfPlaylist(3))
-    music("music-phone", 390, ThemeMode.Dark)
-    music("music-phone-playlist", 390, ThemeMode.Dark, Page.OfPlaylist(1))
-    music("music-search", 1280, ThemeMode.Light, Page.Search)
-    music("music-phone-search", 390, ThemeMode.Dark, Page.Search, search = "night")
-    music("music-phone-library", 390, ThemeMode.Dark, Page.Library)
-
     // The toolbox: every app on its page, two of them open, a search, and a phone's width.
     fun toolbox(name: String, width: Int, height: Int, mode: ThemeMode, act: (dev.kpui.examples.apps.toolbox.ToolboxModel, HeadlessWindow) -> Unit = { _, _ -> }) {
         lateinit var model: dev.kpui.examples.apps.toolbox.ToolboxModel
@@ -3535,7 +3726,7 @@ private fun appShots(shot: Shot) {
     }
     toolbox("toolbox", 1000, 700, ThemeMode.Light)
     toolbox("toolbox-dark", 1000, 700, ThemeMode.Dark) { _, window ->
-        window.clickText("Music")
+        window.clickText("Photos")
         window.clickText("Notes")
     }
     toolbox("toolbox-search", 1000, 700, ThemeMode.Light) { _, window -> window.window.textInput("ph") }
@@ -3582,6 +3773,8 @@ private fun appShots(shot: Shot) {
                 model.trashShown()
                 window.advance(0)
             }
+            // Past the line that says so.
+            window.advance(5_000)
             model.back()
             model.openTrash()
             window.advance(0)
@@ -3601,7 +3794,6 @@ private fun appShots(shot: Shot) {
         clock("foot-clock-laps-$m", mode, { c, time -> c.tab = dev.kpui.examples.apps.clock.ClockTab.Stopwatch; c.stopwatchToggle(); repeat(20) { time.millis += 61_300L; c.tick(); c.lap() } })
         messages("foot-messages-$m", mode, 1L, writing = true)
         photos("foot-photos-$m", 390, mode)
-        music("foot-music-$m", 390, mode, Page.OfPlaylist(1))
     }
 }
 
@@ -3688,3 +3880,36 @@ private fun lake(): ByteArray {
     canvas.drawRect(org.jetbrains.skia.Rect.makeXYWH(0f, 330f, 640f, 150f), water)
     return surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)!!.bytes
 }
+
+/** A skin as somebody else would send it, for the pictures of what its user is shown. */
+private fun harbour(app: String, more: String, ink: String = "#12303f"): PickedFile {
+    val text = """{
+      "format": 1, "app": "$app", "contract": 1, "id": "com.example.harbour", "name": "Harbour", "author": "Mara Lindt",
+      "tokens": {
+        "colors": {
+          "light": { "window": "#e8eef1", "surface": "#ffffff", "text": "$ink", "textMuted": "#3f5b69", "accent": "#0b6280", "onAccent": "#ffffff" },
+          "dark": { "window": "#0f1f28", "surface": "#1b313d", "text": "#e6f0f4", "textMuted": "#a5bdc9", "accent": "#ffb454", "onAccent": "#1b1204" }
+        },
+        "corners": "square"
+      }$more
+    }"""
+    return PickedFile("harbour.json", text.length.toLong()) { text.encodeToByteArray() }
+}
+
+/** Its arrangement for the calculator: the tools at the bottom, and a tall "=" on the right. */
+private const val HARBOUR_KEYS = """,
+      "styles": { "digit": { "fill": "surface", "text": "text", "radius": 6 }, "operator": { "radius": 6 }, "clear": { "radius": 6 }, "equals": { "radius": 6 } },
+      "screens": { "basic": [{ "root": { "column": [
+        { "slot": "display.primary", "weight": 1 }, { "slot": "display.result" },
+        { "grid": [
+          ["keypad.clear", "keypad.brackets", "keypad.percent", "keypad.divide", "tools.backspace"],
+          ["keypad.digit.7", "keypad.digit.8", "keypad.digit.9", "keypad.times", "keypad.equals"],
+          ["keypad.digit.4", "keypad.digit.5", "keypad.digit.6", "keypad.minus", "keypad.equals"],
+          ["keypad.digit.1", "keypad.digit.2", "keypad.digit.3", "keypad.plus", "keypad.equals"],
+          ["keypad.sign", "keypad.digit.0", "keypad.digit.0", "keypad.point", "keypad.equals"]
+        ], "gap": 6, "weight": 1.6 },
+        { "row": [
+          { "slot": "tools.history" }, { "slot": "tools.converter" }, { "slot": "tools.programmer" }, { "slot": "tools.scientific" },
+          { "space": 1 }, { "slot": "tools.feedback" }, { "slot": "tools.look" }
+        ] }
+      ], "gap": 8, "pad": 16 } }] }"""

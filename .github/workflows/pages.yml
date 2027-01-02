@@ -21,6 +21,7 @@ on:
       - "docs/api/**"
       - "kpui-core/src/*Main/**"
       - "kpui-components/src/*Main/**"
+      - "kpui-skin/src/*Main/**"
       - "kpui-gpu/src/*Main/**"
       - "kpui-wgpu/src/main/**"
       - "kpui-web/**"
@@ -56,7 +57,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: The released APKs
         run: python3 examples/released-apps/scripts/fdroid_repo.py download "$RUNNER_TEMP/apks"
@@ -75,7 +76,7 @@ jobs:
           FDROID_REPO_KEYSTORE: ${{ secrets.FDROID_REPO_KEYSTORE }}
           FDROID_REPO_KEYSTORE_PASSWORD: ${{ secrets.FDROID_REPO_KEYSTORE_PASSWORD }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: apps
           path: _apps
@@ -86,9 +87,9 @@ jobs:
     needs: fdroid
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           # 25 for kpui-wgpu, as in CI; the last one is the default.
@@ -96,7 +97,7 @@ jobs:
             25
             21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       # The gallery's fonts (Noto Sans, its Hebrew and Arabic) come from Ubuntu's packages, as
       # the screenshots' do in CI; CJK and emoji too, which the build cuts down with fonttools'
@@ -125,13 +126,13 @@ jobs:
 
       # A pattern, since a missing name would fail; there is no artifact before the first release.
       - name: The apps and their F-Droid repository
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: apps
           merge-multiple: true
           path: _site
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: _site
 
@@ -147,4 +148,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

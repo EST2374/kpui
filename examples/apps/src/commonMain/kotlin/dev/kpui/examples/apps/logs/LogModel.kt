@@ -1,6 +1,7 @@
 package dev.kpui.examples.apps.logs
 
 import dev.kpui.*
+import dev.kpui.examples.apps.Said
 import dev.kpui.examples.apps.reasonOf
 import java.io.IOException
 import java.io.InputStream
@@ -393,13 +394,63 @@ class LogModel(
         append(text.toString())
     }
 
-    /** Forgets every line, as a log that was cleared or rotated; a followed file goes on from where it is. */
+    /** That the log was just cleared, and the way back. */
+    val said = Said()
+
+    /**
+     * Forgets every line, as a log that was cleared or rotated; what is still written goes on from
+     * where it is. For a few seconds [said] offers to put them back, before those that came since.
+     */
     fun clear() {
-        if (bytes is MemoryBytes) {
+        val before = Lines(bytes, origin, ends, flags, count)
+        // One still being read goes on into the same bytes.
+        if (bytes is MemoryBytes && !reading) {
             bytes = MemoryBytes()
             lineStart = 0
         }
         forget(lineStart)
+        if (before.count > 0) said.tell("Log cleared") { putBack(before) }
+    }
+
+    /** The lines of a log that was cleared: where each ends in [bytes], and its level. */
+    private class Lines(val bytes: LogBytes, val origin: Long, val ends: LongArray, val flags: ByteArray, val count: Int)
+
+    // Puts the lines that were cleared before those that came since: their ends are where they were,
+    // the newer ones' too in a file, and in memory after the bytes that were there.
+    private fun putBack(before: Lines) {
+        val since = Lines(bytes, origin, ends, flags, count)
+        val newest = previous
+        var moved = 0L
+        if (since.bytes !== before.bytes) {
+            moved = before.bytes.size
+            val memory = before.bytes as MemoryBytes
+            val piece = ByteArray(PIECE)
+            var at = 0L
+            while (at < since.bytes.size) {
+                val n = since.bytes.readSome(at, piece, piece.size)
+                memory.add(piece, 0, n)
+                at += n
+            }
+            bytes = memory
+        }
+        lineStart += moved
+        forget(before.origin)
+        count = before.count + since.count
+        ends = before.ends.copyOf(maxOf(INITIAL, count))
+        flags = before.flags.copyOf(maxOf(INITIAL, count))
+        for (i in 0 until since.count) {
+            ends[before.count + i] = since.ends[i] + moved
+            flags[before.count + i] = since.flags[i]
+        }
+        for (i in 0 until count) if (flags[i].toInt() and CONTINUED == 0) tally[flags[i].toInt() and LEVEL]++
+        previous = newest
+        counts = tally.copyOf()
+        refilter()
+    }
+
+    override fun release() {
+        said.release()
+        super.release()
     }
 
     /** Selects the line at [row] of the list, or nothing when it already was. */
@@ -465,6 +516,8 @@ class LogModel(
     // Puts a file in place of the log and reads it with [read], away from what was there.
     private fun begin(name: String, store: LogBytes?, read: suspend (Int) -> Unit) {
         reader?.cancel()
+        // The lines cleared from the log before have no place in this one.
+        said.dismiss()
         val mine = ++opened
         onOpen?.invoke()
         runCatching { bytes.close() }
@@ -497,7 +550,8 @@ class LogModel(
         while (true) {
             val size = withContext(io) { store.size }
             if (size < at) {
-                // Rotated or cleared: its lines are no longer the ones held.
+                // Rotated or cleared: its lines are no longer the ones held, nor those that could be put back.
+                said.dismiss()
                 lineStart = 0
                 forget(0)
                 at = 0
@@ -913,7 +967,7 @@ object SampleLogs {
                     sb.append("\tat http.Server.handle(Server.kt:142)\n")
                 }
                 i % 23 == 7 -> sb.append("$time WARN  [worker-1] $source - Slow query: ${120 + i % 300} ms\n")
-                i % 5 == 0 -> sb.append("$time DEBUG [main] $source - Cache hit ratio ${60 + i % 40} %\n")
+                i % 5 == 0 -> sb.append("$time DEBUG [main] $source - Cache hit ratio ${60 + i % 40}%\n")
                 else -> sb.append("$time INFO  [worker-${i % 4}] $source - GET /api/notes/${i % 40} 200 ${3 + i % 60} ms\n")
             }
         }
