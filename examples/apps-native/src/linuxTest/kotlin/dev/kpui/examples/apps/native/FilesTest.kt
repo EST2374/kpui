@@ -170,10 +170,8 @@ class FilesTest {
         model.toggle("Download/train-tickets.pdf")
         model.toggle("Download/kpui-gallery.apk")
         window.settle()
+        // At once: the trash keeps them, and the line at the foot puts them back.
         window.click("delete")
-        window.settle()
-        assertTrue(window.shows("Move 2 items to the trash?"))
-        window.click("confirm-action")
         window.settle()
         assertFalse(disk.exists(at("Download/train-tickets.pdf")))
         assertEquals(2, model.trash.size)
