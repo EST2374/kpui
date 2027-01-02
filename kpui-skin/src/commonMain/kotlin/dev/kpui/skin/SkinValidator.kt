@@ -101,6 +101,8 @@ class SkinValidator(private val contract: SkinContract) {
             pair(ThemeColor.Danger, ThemeColor.Window, LARGE_TEXT)
             fun filled(role: String, worn: WornSkin, path: String) {
                 val look = worn.look(role)
+                // What shows the wallpaper is read on no colour known here: the engine sees to it as it draws.
+                if (look.fill?.alpha != 255 && look.fill != null) return
                 look.fill?.let { measure("$path.$role", "text on its fill", look.text, it, least(look)) }
                 look.fillOn?.let { measure("$path.$role", "text on its fill while it is on", look.textOn ?: look.text, it, least(look)) }
             }
@@ -109,21 +111,25 @@ class SkinValidator(private val contract: SkinContract) {
                 if (skin.standsIn(screen.id, size)) continue
                 val arrangement = skin.arrangement(screen.id, size) ?: continue
                 @Suppress("NAME_SHADOWING")
-                val worn = worn.within(arrangement)
+                val worn = worn.within(arrangement).behind(screen, null)
+                // The wallpaper may be any.
+                val window = if (screen.behind == null) palette.window else worn.look(screen.behind).fill?.takeIf { it.alpha == 255 }
                 for (role in arrangement.styles.keys) if (role in contract.roles) filled(role, worn, "screens.${screen.id}.styles")
-                arrangement.root.grounds(palette.window, worn) { id, ground ->
+                arrangement.root.grounds(window, worn) { id, behindIt ->
                     val slot = contract.slot(id) ?: return@grounds
                     for (each in listOf(slot) + screen.insteadOf(slot)) {
                         val look = worn.look(each)
+                        val ground = behindIt ?: look.fill?.takeIf { it.alpha == 255 } ?: continue
                         // An app writes smaller text into its parts as well.
                         for ((role, behind) in (each as? AreaSlot)?.inside.orEmpty()) {
                             val inner = worn.look(role)
-                            if (inner.fill == null) measure("styles.$role", "text on ${behind?.let { "the fill of \"$it\"" } ?: "what is behind \"$each\""}", inner.text, behind?.let { worn.look(it).fill } ?: look.fill ?: ground, least(inner))
+                            val on = behind?.let { worn.look(it).fill }
+                            if (inner.fill == null && on?.alpha.let { it == null || it == 255 }) measure("styles.$role", "text on ${behind?.let { "the fill of \"$it\"" } ?: "what is behind \"$each\""}", inner.text, on ?: look.fill.over(ground), least(inner))
                         }
                         if (look.fill == null) measure("styles.${each.role}", "text on what is behind \"$each\"", look.text, ground, if (each is AreaSlot) SMALL_TEXT else least(look))
                         val word = (each as? ActionSlot)?.word?.takeIf { look.word != WordPlace.None } ?: continue
                         val written = worn.look(word, look, ground)
-                        measure("styles.${each.role}", "the word on \"$each\"", written.text, if (look.face == null) look.fill ?: ground else ground, least(written))
+                        measure("styles.${each.role}", "the word on \"$each\"", written.text, if (look.face == null) look.fill.over(ground) else ground, least(written))
                     }
                 }
             }
@@ -136,15 +142,17 @@ class SkinValidator(private val contract: SkinContract) {
     private fun tenths(value: Float): String = short((value * 10).toInt() / 10f)
 
     /** Every slot of this arrangement with the colour behind it. */
-    private fun Node.grounds(ground: Color, skin: WornSkin, tell: (slot: String, ground: Color) -> Unit) {
+    private fun Node.grounds(ground: Color?, skin: WornSkin, tell: (slot: String, ground: Color?) -> Unit) {
+        // Of what shows the wallpaper nothing is known.
+        fun on(fill: Color?): Color? = if (fill == null) ground else if (fill.alpha == 255) fill else ground?.let { fill.over(it) }
         when (this) {
             is Box -> {
-                val own = style?.let { skin.look(it).fill } ?: ground
+                val own = on(style?.let { skin.look(it).fill })
                 for (child in children) child.grounds(own, skin, tell)
             }
             is Page -> {
                 tell(slot, ground)
-                val own = contract.slot(slot)?.let { skin.look(it).fill } ?: ground
+                val own = on(contract.slot(slot)?.let { skin.look(it).fill })
                 top?.grounds(own, skin, tell)
                 bottom?.grounds(own, skin, tell)
             }
@@ -162,7 +170,7 @@ class SkinValidator(private val contract: SkinContract) {
         // usually, nor with what comes and goes, which needs a higher one.
         val hasShort = skin.arrangement(screen.id, SizeRule.Short) !== usual
         listOfNotNull(
-            if (hasShort) measure(skin, screen, null, TALL, "a phone", more = false) else measure(skin, screen, null, UPRIGHT, "a small phone"),
+            if (hasShort) measure(skin, screen, null, TALL, "a phone") { !it.isMore } else measure(skin, screen, null, UPRIGHT, "a small phone"),
             if (hasShort && screen.slots.any { it.isMore }) measure(skin, screen, null, TALLER, "a phone") else null,
             if (hasShort) measure(skin, screen, SizeRule.Short, UPRIGHT, "a small phone") else null,
             if (skin.arrangement(screen.id, SizeRule.Wide) != null) measure(skin, screen, SizeRule.Wide, WIDE, "a small phone on its side") else null,
@@ -175,13 +183,14 @@ class SkinValidator(private val contract: SkinContract) {
         return listOfNotNull(
             measure(skin, screen, null, UPRIGHT, "a small phone"),
             measure(skin, screen, null, WIDE, "a small phone on its side"),
-            if (screen.typed.isNotEmpty()) measure(skin, screen, null, TYPED, "what a keyboard leaves of a small phone") else null,
-            if (has(SizeRule.Low)) measure(skin, screen, SizeRule.Low, LOW, "what a keyboard leaves of a phone on its side") else null,
+            // Of what comes and goes, only what typing brings is there then; and it may take nearly all of what is lower still.
+            if (screen.typed.isNotEmpty()) measure(skin, screen, null, TYPED, "what a keyboard leaves of a small phone") { !it.isMore || it in screen.typed } else null,
+            if (has(SizeRule.Low)) measure(skin, screen, SizeRule.Low, LOW, "what a keyboard leaves of a phone on its side") { !it.isMore } else null,
             if (has(SizeRule.Beside)) measure(skin, screen, SizeRule.Beside, HALF, "the narrow half of a tablet") else null,
         ).flatten()
     }
 
-    private fun measure(skin: ResolvedSkin, screen: SkinScreen, rule: SizeRule?, phone: Size, at: String, more: Boolean = true): List<SkinIssue> {
+    private fun measure(skin: ResolvedSkin, screen: SkinScreen, rule: SizeRule?, phone: Size, at: String, isThere: (Slot) -> Boolean = { true }): List<SkinIssue> {
         val size = Size(phone.width, phone.height - screen.kept)
         val (part, path) = skin.blame(screen, rule)
         val issues = ArrayList<SkinIssue>()
@@ -189,8 +198,8 @@ class SkinValidator(private val contract: SkinContract) {
 
         val arrangement = skin.arrangement(screen.id, rule)!!
         val worn = skin.wear(contract.light).within(arrangement)
-        val boxes = boxes(screen, worn, rule, size, more)
-        val there = arrangement.root.slots().mapNotNull(contract::slot).filter { more || !it.isMore }
+        val boxes = boxes(screen, worn, rule, size, isThere)
+        val there = arrangement.root.slots().mapNotNull(contract::slot).filter(isThere)
         val pages = arrangement.root.pages()
         for (page in pages) for (slot in page.floating(worn)) {
             wrong("\"$slot\" lies over \"${page.slot}\" and has nothing behind it: give it or its box a fill")
@@ -211,8 +220,9 @@ class SkinValidator(private val contract: SkinContract) {
                     if (box.width < TOUCH - ROUNDING || box.height < TOUCH - ROUNDING) wrong("\"$slot\" is $sizeOfIt, a finger needs ${TOUCH.toInt()} × ${TOUCH.toInt()}")
                     else if (box.width < sign.width - ROUNDING || box.height < sign.height - ROUNDING) wrong("what is on \"$slot\" is larger than its $sizeOfIt")
                 }
-                is AreaSlot -> if (box.width < slot.room.width - ROUNDING || box.height < slot.room.height - ROUNDING) {
-                    wrong("\"$slot\" is $sizeOfIt and needs ${slot.room.width.roundToInt()} × ${slot.room.height.roundToInt()}")
+                is AreaSlot -> {
+                    val high = if (size.height > size.width) slot.upright else slot.room.height
+                    if (box.width < slot.room.width - ROUNDING || box.height < high - ROUNDING) wrong("\"$slot\" is $sizeOfIt and needs ${slot.room.width.roundToInt()} × ${high.roundToInt()}")
                 }
                 is ValueSlot -> if (box.height < line - ROUNDING || box.width < minOf(slot.sample.length, SAMPLE) * look.size * LETTER - ROUNDING) {
                     wrong("\"$slot\" is $sizeOfIt, too small for its text")
@@ -257,17 +267,20 @@ class SkinValidator(private val contract: SkinContract) {
         val face = look.face?.let { Size(maxOf(it, sign.width), maxOf(it, sign.height)) } ?: sign
         val word = slot.word?.takeIf { look.word != WordPlace.None } ?: return face
         val written = skin.look(word.role)
-        val width = word.text.length * written.size * LETTER
+        // On several lines it is as wide as its longest word at least.
+        val letters = if (word.lines == 1) word.text.length else maxOf(word.text.split(' ').maxOf { it.length }, (word.text.length + word.lines - 1) / word.lines)
+        val width = letters * written.size * LETTER
         val apart = if (look.face != null || look.word == WordPlace.Beside) 8f else 0f
-        return if (look.word == WordPlace.Beside) Size(face.width + apart + width, maxOf(face.height, written.size * 1.2f))
-        else Size(maxOf(face.width, width), face.height + apart + written.size * 1.2f)
+        val high = written.size * 1.2f * if (letters < word.text.length) word.lines else 1
+        return if (look.word == WordPlace.Beside) Size(face.width + apart + width, maxOf(face.height, high))
+        else Size(maxOf(face.width, width), face.height + apart + high)
     }
 
     /** How far two boxes are from each other along the axis they are farther apart on; below zero they overlap. */
     private fun between(a: Rect, b: Rect): Float =
         maxOf(maxOf(a.x, b.x) - minOf(a.right, b.right), maxOf(a.y, b.y) - minOf(a.bottom, b.bottom))
 
-    private fun boxes(screen: SkinScreen, skin: WornSkin, rule: SizeRule?, size: Size, more: Boolean): Map<String, Rect> {
+    private fun boxes(screen: SkinScreen, skin: WornSkin, rule: SizeRule?, size: Size, isThere: (Slot) -> Boolean): Map<String, Rect> {
         val probe = screen.bind {
             for (slot in screen.slots) {
                 // Whatever takes clicks can be asked for its box.
@@ -279,7 +292,7 @@ class SkinValidator(private val contract: SkinContract) {
                     is ToggleSlot -> slot isOnWhen { false }
                     is ActionSlot -> {}
                 }
-                if ((slot as? ActionSlot)?.insteadOf != null || !more && slot.isMore) slot isThereWhen { false }
+                if ((slot as? ActionSlot)?.insteadOf != null || !isThere(slot)) slot isThereWhen { false }
             }
         }
         val window = Window(Nowhere, object : View() {

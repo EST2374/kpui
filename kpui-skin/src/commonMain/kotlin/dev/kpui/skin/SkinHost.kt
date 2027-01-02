@@ -264,7 +264,12 @@ class SkinHost(
  * The app's themes in the skin that [host] wears: give it to `surface(themes)`, and menus, dialogs
  * and fields go with the skin. The app's own look is [app] itself, untouched.
  */
-class SkinThemes(val host: SkinHost, private val app: Themes) : Themes(app.light, app.dark, app.mode) {
+class SkinThemes(
+    val host: SkinHost,
+    private val app: Themes,
+    /** Which of its two sets of colours a skin has, where that is not the app's mode: an app that is always dark. */
+    private val skinned: Themes = app,
+) : Themes(app.light, app.dark, app.mode) {
     // The last one made, and from what: every component of a frame asks for it.
     private var made: WornSkin? = null
     private var madeOf: Theme? = null
@@ -273,7 +278,7 @@ class SkinThemes(val host: SkinHost, private val app: Themes) : Themes(app.light
     val worn: WornSkin
         get() {
             val skin = host.current
-            val theme = app.current
+            val theme = themeOf(skin)
             made?.let { if (it.skin === skin && madeOf === theme) return it }
             return skin.wear(theme).also { made = it; madeOf = theme }
         }
@@ -282,18 +287,21 @@ class SkinThemes(val host: SkinHost, private val app: Themes) : Themes(app.light
 
     /** [skin] as it would be worn now, for its picture where it is chosen. */
     fun of(skin: ResolvedSkin): WornSkin {
-        val theme = app.current
+        val theme = themeOf(skin)
+        val inMode = app.current to skinned.current
         // The same one as long as nothing changed, or the page with the pictures would be out of date at once.
-        if (theme !== picturedIn) {
+        if (inMode.first !== picturedIn?.first || inMode.second !== picturedIn?.second) {
             pictured.clear()
-            picturedIn = theme
+            picturedIn = inMode
         }
         if (pictured.size > MOST_PICTURED) pictured.clear()
         return pictured.getOrPut(skin) { skin.wear(theme) }
     }
 
+    private fun themeOf(skin: ResolvedSkin): Theme = if (skin.isDefault) app.current else skinned.current
+
     private val pictured = HashMap<ResolvedSkin, WornSkin>()
-    private var picturedIn: Theme? = null
+    private var picturedIn: Pair<Theme, Theme>? = null
 
     private companion object {
         // All there can be, the user's own ones included, and a few that are only looked at.

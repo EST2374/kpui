@@ -25,6 +25,7 @@ data class SkinIssue(val part: SkinPart, val path: String, val message: String, 
 private val ID = Regex("[a-z0-9]+([.-][a-z0-9]+)*")
 private val NAME = Regex("[A-Za-z][A-Za-z0-9]{0,39}")
 private val THEME_COLORS = ThemeColor.entries.mapTo(HashSet()) { it.key }
+private val WALLPAPER_COLORS = WallpaperColor.entries.mapTo(HashSet()) { it.key }
 
 /**
  * Reads a manifest against a [contract]: types, names and ranges. What is wrong is told to
@@ -135,6 +136,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         border = fields.paint("border", none = true), align = fields.choice("align", ALIGNS),
         fillOn = fields.paint("fillOn"), textOn = fields.paint("textOn"), face = fields.face("face"),
         word = fields.choice("word", WORDS), stroke = fields.number("stroke", STROKES), floats = fields.flag("floats"),
+        alpha = fields.alpha("alpha"),
     ).also { fields.finish() }
 
     // ---- arrangements ---------------------------------------------------------------------
@@ -339,6 +341,16 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
             return emptyList()
         }
 
+        /** One number, or two: over something dark, and over something light. */
+        fun alpha(key: String): SkinAlpha? {
+            val value = any(key) ?: return null
+            if (!contract.isOnWallpaper) return null.also { wrong(key, "only an app that lies on the wallpaper has fills that it shows through") }
+            val parts = (value as? List<*> ?: listOf(value)).map { (it as? Double)?.toFloat() }
+            if (parts.size in 1..2 && parts.all { it != null && it in ALPHAS }) return SkinAlpha(parts.first()!!, parts.last()!!)
+            wrong(key, "a number from ${short(ALPHAS.start)} to 1, or two of them, is expected")
+            return null
+        }
+
         fun <T> choice(key: String, choices: Map<String, T>): T? {
             val value = any(key) ?: return null
             return choices[value] ?: null.also { wrong(key, "one of ${choices.keys.joinToString()} is expected") }
@@ -353,7 +365,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         fun paint(key: String, none: Boolean = false): SkinPaint? {
             val value = any(key) ?: return null
             if (none && value == SkinPaint.None.name) return SkinPaint.None
-            if (value is String && (value in THEME_COLORS || value in tokens.light || value in tokens.dark)) return SkinPaint(value)
+            if (value is String && (value in THEME_COLORS || value in tokens.light || value in tokens.dark || contract.isOnWallpaper && value in WALLPAPER_COLORS)) return SkinPaint(value)
             hex(value)?.let { return SkinPaint(fixed = it) }
             wrong(key, "a colour as \"#1b5e3f\" or the name of one is expected")
             return null
@@ -392,6 +404,7 @@ internal class SkinReader(private val contract: SkinContract, private val own: S
         val MEASURES = 1f..600f
         val FACES = 24f..160f
         val STROKES = 0.5f..4f
+        val ALPHAS = 0.05f..1f
     }
 }
 

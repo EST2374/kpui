@@ -19,6 +19,7 @@ internal class Binding {
     var isThere: (() -> Boolean)? = null
     var touch: Touch? = null
     var holds: (Div.() -> Unit)? = null
+    var high: (() -> Float)? = null
 }
 
 /** What a button does that acts as the finger goes down. */
@@ -83,6 +84,12 @@ class Bindings internal constructor(private val screen: SkinScreen) {
      * gives it; the colours around it are in `theme`.
      */
     infix fun AreaSlot.draws(content: Div.(look: SlotLook) -> Unit) { of(this).content = content }
+
+    /**
+     * How high the content of this part is, where the skin gives it no height: for a part that comes and goes and
+     * has others beside it that are ordered by what it leaves them ([SlotLook.box]).
+     */
+    infix fun AreaSlot.isAsHighAs(height: () -> Float) { of(this).high = height }
 
     internal fun missing(): List<String> = screen.slots.mapNotNull { slot ->
         val binding = bound[slot.id] ?: Binding()
@@ -149,25 +156,50 @@ open class SkinnedScreen(private val screen: BoundScreen, private val themes: Sk
  * there is none for a wide window in the app's own look either, for an app that draws its own there.
  *
  * [ground] is for a screen that the user gave a colour, as a note may have one: what the app fills it with, and
- * what every text without a ground of its own has to be read on.
+ * what every text without a ground of its own has to be read on. Of one that lies on the wallpaper
+ * ([SkinScreen.behind]) it is the colour that stands for the picture.
+ *
+ * With the size of the [room] it has, each part that the app draws knows where it is ([SlotLook.box]).
  */
 fun ParentElement.skinned(
     screen: BoundScreen,
     skin: WornSkin,
     size: SizeRule? = screen.size(),
     ground: Color? = null,
+    room: Size? = null,
     block: Div.() -> Unit = {},
-): Div = skinned(screen, skin, size, ground, SystemAppearance.safeArea.top, block)
+): Div = skinned(screen, skin, size, ground, SystemAppearance.safeArea.top, room, block)
 
 /** The same with a [statusBar] of this height: the validator measures without one. */
-internal fun ParentElement.skinned(screen: BoundScreen, skin: WornSkin, size: SizeRule?, ground: Color?, statusBar: Float, block: Div.() -> Unit = {}): Div {
+internal fun ParentElement.skinned(screen: BoundScreen, skin: WornSkin, size: SizeRule?, ground: Color?, statusBar: Float, room: Size? = null, block: Div.() -> Unit = {}): Div {
     val arrangement = skin.skin.arrangement(screen.screen.id, size)
-    val worn = skin.within(arrangement)
+    val worn = skin.within(arrangement).behind(screen.screen, ground)
+    @Suppress("NAME_SHADOWING")
+    val ground = screen.screen.behind?.let { worn.look(it).fill.over(ground ?: WALLPAPER) } ?: ground
     return provide(CurrentSkin, worn) {
         col(); flex1(); minH(0.px); minW(0.px)
-        arrangement?.let { SkinDrawing(screen.screen, worn, size, screen.bound, statusBar = statusBar, page = ground).run { screen(it.root) } }
+        arrangement?.let { SkinDrawing(screen.screen, worn, size, screen.bound, statusBar = statusBar, page = ground, room = room).run { screen(it.root) } }
         block()
     }
+}
+
+/**
+ * Where [slot] is on this screen in [skin] when it has a [room] of this size: what [SlotLook.box] says while it is drawn,
+ * for an app that has to know it before, or of a screen that it does not show now. `null` while it takes no room.
+ */
+fun BoundScreen.boxOf(slot: Slot, skin: WornSkin, room: Size, size: SizeRule? = size()): Rect? {
+    val arrangement = skin.skin.arrangement(screen.id, size) ?: return null
+    return SkinDrawing(screen, skin.within(arrangement), size, bound).rooms(arrangement.root, room)[slot.id]
+}
+
+// For a wallpaper that nobody knows: dark, as most are.
+private val WALLPAPER = rgb(0x202020)
+
+/** This skin with the colours that go with what [screen] lies on, if that is the [wallpaper]. */
+internal fun WornSkin.behind(screen: SkinScreen, wallpaper: Color?): WornSkin {
+    val role = screen.behind ?: return this
+    val picture = wallpaper ?: WALLPAPER
+    return over(over(picture).look(role).fill.over(picture))
 }
 
 /** A picture of [screen] in [skin], [scale] times as large: its boxes, keys and signs, without anything to click. */
@@ -175,10 +207,13 @@ fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, 
     col(); bg(skin.theme.palette.window); overflowHidden()
     fontFamily(skin.theme.metrics.fontFamily ?: SkinFont.Sans.family)
     skin.skin.arrangement(screen.id, null)?.let { arrangement ->
-        val worn = skin.within(arrangement)
+        val worn = skin.within(arrangement).behind(screen, null)
+        val fill = screen.behind?.let { worn.look(it).fill }
+        if (screen.behind != null) skin.skin.contract.wallpaper?.let { bg(it) }
         provide(CurrentSkin, worn) {
             col(); flex1(); minH(0.px); minW(0.px)
-            SkinDrawing(screen, worn, size = null, bound = null, scale).run { screen(arrangement.root) }
+            fill?.let { bg(it) }
+            SkinDrawing(screen, worn, size = null, bound = null, scale, page = screen.behind?.let { fill.over(WALLPAPER) }).run { screen(arrangement.root) }
         }
     }
     block()
@@ -188,8 +223,9 @@ fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, 
 private class SkinDrawing(
     val screen: SkinScreen, val skin: WornSkin, val size: SizeRule?, val bound: Map<String, Binding>?,
     val scale: Float = 1f, val statusBar: Float = 0f,
-    /** The colour that the user gave this screen, see [skinned]. */
+    /** The colour that the user gave this screen or that it lies on, see [skinned]. */
     val page: Color? = null,
+    val room: Size? = null,
 ) {
     /** What is around a part. */
     private class Around(
@@ -204,6 +240,7 @@ private class SkinDrawing(
     )
 
     private val slots = screen.slots.associateBy { it.id }
+    private var boxes: Map<String, Rect> = emptyMap()
     private val standsIn = skin.skin.standsIn(screen.id, size)
 
     private fun px(size: SkinSize): Px = (skin.skin.size(size) * scale).px
@@ -230,9 +267,9 @@ private class SkinDrawing(
 
     private fun isThere(slot: Slot): Boolean = bound?.get(slot.id)?.isThere?.invoke() != false
 
-    /** Whether [slot] takes no room at all now. */
+    /** Whether [slot] takes no room at all now. In a picture only a part that is usually there has something to show. */
     private fun isGone(slot: Slot): Boolean =
-        slot.collapses && if (bound == null) slot is AreaSlot else !isThere(slot) || slot is ValueSlot && bound[slot.id]?.text?.invoke().isNullOrEmpty()
+        slot.collapses && if (bound == null) slot is AreaSlot && slot.preview == null else !isThere(slot) || slot is ValueSlot && bound[slot.id]?.text?.invoke().isNullOrEmpty()
 
     private fun Div.pad(pad: List<SkinSize>) {
         when (pad.size) {
@@ -242,7 +279,12 @@ private class SkinDrawing(
         }
     }
 
+    /** Where the slots of [root] are in a [room] of this size. */
+    fun rooms(root: Node, room: Size): Map<String, Rect> =
+        Rooms(skin.skin::size, ::leastOf) { it is Box && isGone(it) || it is Place && slots[it.slot]?.let(::now)?.let(::isGone) != false }.of(root, room)
+
     fun Div.screen(root: Node) {
+        if (room != null) boxes = rooms(root, room)
         part(root, Around(inRow = false, ground = page ?: skin.theme.palette.window, isTop = true, isRoot = true))
         if (bound == null || size != SizeRule.Low) return
         // What the app draws stays alive while the keyboard takes its room: a form that was opened in it is part
@@ -279,7 +321,7 @@ private class SkinDrawing(
                     if (node.height != null) keepClear()
                 }
                 for ((i, child) in node.children.withIndex()) part(child, Around(
-                    node.direction == Direction.Row, look?.fill ?: at.ground,
+                    node.direction == Direction.Row, look?.fill.over(at.ground),
                     isTop = at.isTop && node.pad.isEmpty() && (i == 0 || node.direction == Direction.Row), floats = at.floats && look?.fill == null,
                 ))
             }
@@ -305,7 +347,7 @@ private class SkinDrawing(
         val below = height(node.bottom)
         if (bound != null) div { absolute(); left(0.px); right(0.px); top(0.px); h((status + above).px); keepClear() }
         val slot = slots[node.slot] as? AreaSlot
-        val ground = page ?: slot?.let { skin.look(it).fill } ?: at.ground
+        val ground = page ?: slot?.let { skin.look(it).fill }.over(at.ground)
         if (slot != null) slot(slot, at, null, Edges(status + above, 0f, below, 0f), node.columns) { flex1(); minH(0.px); minW(0.px) }
         if (bound != null) topShade(ground)
         val over = Around(inRow = false, ground = ground, floats = true)
@@ -334,9 +376,11 @@ private class SkinDrawing(
         val weight = node.weight
         take(node)
         when (slot) {
-            is AreaSlot -> if (slot.collapses && weight == null) {
+            is AreaSlot -> if (slot.collapses && weight == null && bound != null) {
+                val high = bound?.get(slot.id)?.high
+                if (high != null && node.height == null && !inRow) h(high().px)
                 // As high as what is in it, and where there is less room, it scrolls.
-                shrink()
+                else shrink()
             } else {
                 if (node.height == null) { if (inRow) minH((slot.room.height * scale).px) else if (weight == null) h((slot.room.height * scale).px) }
                 if (node.width == null && inRow && weight == null) w((slot.room.width * scale).px)
@@ -362,7 +406,7 @@ private class SkinDrawing(
 
     private fun Div.slot(slot: Slot, at: Around, node: Place?, inset: Edges = Edges.Zero, columns: Int? = node?.columns, place: Div.() -> Unit) = div {
         val ground = at.ground
-        val look = skin.look(slot, standsIn).let { if ((standsIn || page != null && !skin.skin.isDefault) && (slot as? ActionSlot)?.fixed == null) it.on(ground, skin.theme.palette.text) else it }
+        val look = skin.look(slot, standsIn).let { if ((standsIn || page != null && (!skin.skin.isDefault || screen.behind != null)) && (slot as? ActionSlot)?.fixed == null) it.on(ground, skin.theme.palette.text) else it }
         val binding = bound?.get(slot.id)
         if (bound != null) movableId(slot.id)
         place()
@@ -382,12 +426,12 @@ private class SkinDrawing(
         if (binding?.holds != null) textColor(skin.theme.palette.text)
         else { textColor(look.text); look.font?.let { fontFamily(it) } }
         when (slot) {
-            is ValueSlot -> value(slot, look, binding, look.fill ?: ground)
+            is ValueSlot -> value(slot, look, binding, look.fill.over(ground))
             is ActionSlot -> button(slot, look, binding, ground)
             is AreaSlot -> {
                 col(); textSize((look.size * scale).px)
                 if (slot.isClipped) overflowHidden()
-                if (bound != null) binding?.content?.invoke(this, look.copy(room = roomOf(slot, node), inset = inset, columns = columns))
+                if (bound != null) binding?.content?.invoke(this, look.copy(room = roomOf(slot, node), inset = inset, columns = columns, box = boxes[slot.id]))
                 else if (bound == null && slot.preview != null) {
                     pt(inset.top.px)
                     slot.preview.invoke(this, look.copy(columns = columns), scale)
@@ -429,6 +473,14 @@ private class SkinDrawing(
         }
     }
 
+    /** What a place without a size of its own and without a weight takes, as far as that is known before it is laid out. */
+    private fun leastOf(node: Place): Size = when (val slot = slots[node.slot]?.let(::now)) {
+        null -> Size(0f, 0f)
+        is AreaSlot -> Size(slot.room.width, bound?.get(slot.id)?.high?.invoke() ?: slot.room.height)
+        is ActionSlot -> Size(BUTTON, BUTTON)
+        is ValueSlot -> skin.look(slot).let { Size(slot.sample.length * it.size * 0.6f, ceil(it.size * 1.2f)) }
+    }
+
     private fun Div.button(slot: ActionSlot, look: SlotLook, binding: Binding?, ground: Color) {
         val palette = skin.theme.palette
         val isOn = binding?.isOn?.invoke()
@@ -441,7 +493,7 @@ private class SkinDrawing(
             role(Role.Button); label(binding?.spoken?.invoke() ?: slot.label); cursorPointer()
             if (binding?.touch == null) { focusable(); keepFocus() }
             if (isOn != null) checked(isOn)
-            if (look.face == null) press(isFilled)
+            if (look.face == null) press(isFilled, look.text)
             focusVisible { shadow(palette.focusRing, blur = 0.px, spread = 2.px) }
         }
         val hasEdge = isOn == true && isFilled && look.fillOn == null
@@ -453,7 +505,7 @@ private class SkinDrawing(
             val drawing = this@SkinDrawing
             div {
                 w((look.face * scale).px); h((look.face * scale).px); flexNone(); row(); center()
-                drawing.run { dress(lit); if (bound != null) press(true); sign(slot, lit, binding) }
+                drawing.run { dress(lit); if (bound != null) press(true, look.text); sign(slot, lit, binding) }
                 if (hasEdge) border((2 * scale).px, palette.accent)
             }
         }
@@ -464,22 +516,27 @@ private class SkinDrawing(
         if (bound != null) binding?.holds?.invoke(this)
         if (word == null) return
         if (isBeside || look.face != null) gap((WORD_GAP * scale).px)
+        else if (word.lines > 1) gap((4 * scale).px)
         // A long word ends before the button's edge.
-        if (look.face == null) px((WORD_EDGE * scale).px)
+        if (look.face == null) px(((if (word.lines > 1) 0f else WORD_EDGE) * scale).px)
         val written = skin.look(word, lit, ground)
         // The height of a word that is not there stays, so that the digits are in a line.
         if (word.icon != null) icon(word.icon) { w((written.size * 1.8f * scale).px); h((written.size * 1.3f * scale).px); flexNone(); stroke(1.8f); color(written.text) }
         else text((binding?.word?.invoke() ?: word.text).ifEmpty { " " }) {
-            size((written.size * scale).px); weight(written.weight); written.font?.let { fontFamily(it) }; color(written.text); maxW(100.percent); maxLines(1); ellipsis(); lines(written)
+            size((written.size * scale).px); weight(written.weight); written.font?.let { fontFamily(it) }; color(written.text); maxW(100.percent); maxLines(word.lines); ellipsis(); lines(written)
+            // Room for all of its lines, or the icons of the buttons beside each other would not be in a line.
+            if (word.lines > 1 && !isBeside) { textCenter(); minH((ceil(written.size * 1.2f) * word.lines * scale).px) }
         }
     }
 
     // A font of the skin's may have higher lines than the validator measured with, a serif one above all.
     private fun Text.lines(look: SlotLook) { if (look.font != null) lineHeight(1.2f) }
 
-    private fun Div.press(isFilled: Boolean) {
+    private fun Div.press(isFilled: Boolean, ink: Color) {
         val palette = skin.theme.palette
-        if (isFilled) active { opacity(0.6f) } else { hover { bg(palette.surfaceHover) }; active { bg(palette.surfacePressed) } }
+        if (isFilled) active { opacity(0.6f) }
+        // The theme's surfaces are no part of a wallpaper.
+        else if (screen.behind != null) { hover { bg(ink.withAlpha(0.1f)) }; active { bg(ink.withAlpha(0.18f)) } } else { hover { bg(palette.surfaceHover) }; active { bg(palette.surfacePressed) } }
     }
 
     private fun Div.sign(slot: ActionSlot, look: SlotLook, binding: Binding?) {

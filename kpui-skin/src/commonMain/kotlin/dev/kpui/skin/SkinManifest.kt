@@ -45,6 +45,21 @@ data class Tokens(
 /** The kinds of font there are on every system; a skin brings none of its own. */
 enum class SkinFont(val key: String, val family: String) { Sans("sans", "sans-serif"), Serif("serif", "serif"), Mono("mono", "monospace") }
 
+/** How much of what is behind it a fill covers, over something dark and over something light: 1 is all of it. */
+data class SkinAlpha(val onDark: Float, val onLight: Float = onDark)
+
+/** The colours there are on a screen that lies on the wallpaper ([SkinScreen.behind]), made for what is behind it just then. */
+enum class WallpaperColor(val key: String) {
+    /** White over something dark, nearly black over something light. */
+    Ink("ink"),
+
+    /** The same, a little paler. */
+    InkMuted("inkMuted"),
+
+    /** The other way round: what [Ink] is read on. */
+    Veil("veil"),
+}
+
 /** Which side the content of a slot keeps to. */
 enum class SkinAlign { Start, Center, End }
 
@@ -72,12 +87,16 @@ data class SlotStyle(
     val stroke: Float? = null,
     /** Whether it has the fine edge of what lies over a page ([Page]), and not a [border]. */
     val floats: Boolean? = null,
+    /** How much the [fill] covers, for an app that lies on the wallpaper. */
+    val alpha: SkinAlpha? = null,
 ) {
     /** This style, with [under] where it says nothing. */
     internal fun over(under: SlotStyle?): SlotStyle = if (under == null) this else SlotStyle(
         fill ?: under.fill, text ?: under.text, size ?: under.size, weight ?: under.weight, font ?: under.font,
         radius ?: under.radius, corners ?: under.corners, border ?: under.border, align ?: under.align,
         fillOn ?: under.fillOn, textOn ?: under.textOn, face ?: under.face, word ?: under.word, stroke ?: under.stroke, floats ?: under.floats,
+        // A fill of its own is as solid as it says itself.
+        alpha ?: under.alpha.takeIf { fill == null },
     )
 
     /** This style without its colours. */
@@ -285,6 +304,7 @@ private fun SlotStyle.toJson(): Map<String, Any?> = fields(
     "corners" to corners?.let(CORNERS::keyOf), "border" to border?.toJson(), "align" to align?.let(ALIGNS::keyOf),
     "fillOn" to fillOn?.toJson(), "textOn" to textOn?.toJson(), "face" to face?.toJson(),
     "word" to word?.let(WORDS::keyOf), "stroke" to stroke, "floats" to floats,
+    "alpha" to alpha?.let { if (it.onLight == it.onDark) it.onDark else listOf(it.onDark, it.onLight) },
 )
 
 private fun pad(pad: List<SkinSize>): Any? = if (pad.size == 1) pad[0].toJson() else pad.map { it.toJson() }.ifEmpty { null }

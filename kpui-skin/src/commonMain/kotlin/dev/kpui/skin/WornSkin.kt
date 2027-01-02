@@ -35,6 +35,9 @@ class ResolvedSkin internal constructor(
     /** Whether the arrangement of [screen] is the skin's. */
     internal fun arranges(screen: String): Boolean = !isDefault && screen in manifest.screens
 
+    /** Whether the arrangement of [screen] is the skin's own, for an app with two screens of which a skin may have one. */
+    fun arranges(screen: SkinScreen): Boolean = arranges(screen.id)
+
     /**
      * How [screen] is arranged on a window of this [size]. A skin without an arrangement for a
      * wide one gets the app's there; `null` when the app has none either.
@@ -90,19 +93,29 @@ data class SlotLook(
     val inset: Edges = Edges.Zero,
     /** How many columns the skin orders the content in, `null` where it leaves that to the app. */
     val columns: Int? = null,
+    /**
+     * Where its box is on the screen, as far as the arrangement says, for a part that is ordered by numbers. `null`
+     * where the app did not say how much room the screen has ([skinned]).
+     */
+    val box: Rect? = null,
 ) {
     /** This look for a part that the app draws itself on [ground]: with [readable] for a text that could not be read there, or black or white if that one cannot either. */
-    fun on(ground: Color, readable: Color): SlotLook =
-        if (contrast(text, fill ?: ground) >= SMALL_TEXT) this
-        else copy(text = if (contrast(readable, fill ?: ground) >= SMALL_TEXT) readable else readableOn(fill ?: ground))
+    fun on(ground: Color, readable: Color): SlotLook {
+        val behind = fill.over(ground)
+        return if (contrast(text, behind) >= SMALL_TEXT) this
+        else copy(text = if (contrast(readable, behind) >= SMALL_TEXT) readable else readableOn(behind))
+    }
 
     /** This look with [color] behind it, which the user chose and no skin knows of: its text is black or white where it could not be read. */
     fun filled(color: Color): SlotLook = copy(fill = color).on(color, readableOn(color))
 }
 
 /** A [skin] in light or dark mode: its [theme], for the app's menus and dialogs, and the look of every role. */
-class WornSkin private constructor(val skin: ResolvedSkin, private val app: Theme, private val arrangement: Arrangement?, theme: Theme?) {
-    internal constructor(skin: ResolvedSkin, app: Theme) : this(skin, app, null, null)
+class WornSkin private constructor(val skin: ResolvedSkin, private val app: Theme, private val arrangement: Arrangement?, theme: Theme?,
+    // Whether what is behind a screen on the wallpaper is light.
+    private val isOverLight: Boolean,
+) {
+    internal constructor(skin: ResolvedSkin, app: Theme) : this(skin, app, null, null, false)
 
     // Of a skin with one set of colours, the one it has; what a set lacks is taken from the other.
     private val colors: Map<String, Color> = skin.manifest.tokens.let { tokens ->
@@ -114,18 +127,31 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
 
     private val inArrangements = ArrayList<WornSkin>()
 
+    private var overOther: WornSkin? = null
+
+    /**
+     * This skin for what lies on [wallpaper], a colour that stands for the user's picture: [WallpaperColor] and the
+     * strength of a fill that lets it through ([SkinAlpha]) go by it. For the parts that an app draws outside of [skinned].
+     */
+    fun over(wallpaper: Color): WornSkin {
+        val isLight = readableOn(wallpaper) == Color.Black
+        if (isLight == isOverLight) return this
+        return overOther ?: WornSkin(skin, app, arrangement, theme, isLight).also { overOther = it; it.overOther = this }
+    }
+
     /** This skin with what [arrangement] says of its own about the styles. */
     internal fun within(arrangement: Arrangement?): WornSkin =
         if (arrangement == null || arrangement.styles.isEmpty() || arrangement === this.arrangement) this
-        else inArrangements.find { it.arrangement === arrangement } ?: WornSkin(skin, app, arrangement, theme).also { inArrangements.add(it) }
+        else inArrangements.find { it.arrangement === arrangement } ?: WornSkin(skin, app, arrangement, theme, isOverLight).also { inArrangements.add(it) }
 
     private val looks = HashMap<String, SlotLook>()
 
     /** The look of the slots of [role]. */
     fun look(role: String): SlotLook = looks.getOrPut(role) {
         val style = skin.style(role).let { arrangement?.styles?.get(role)?.over(it) ?: it }
+        val alpha = style.alpha?.let { if (isOverLight) it.onLight else it.onDark } ?: 1f
         SlotLook(
-            fill = style.fill?.let(::color), text = style.text?.let(::color) ?: theme.palette.text,
+            fill = style.fill?.let(::color)?.let { if (alpha < 1f) it.withAlpha(alpha) else it }, text = style.text?.let(::color) ?: theme.palette.text,
             size = style.size?.let(skin::size) ?: 16f, weight = style.weight ?: FontWeight.Normal,
             font = style.font?.family ?: theme.metrics.fontFamily, radius = style.radius?.let(skin::size) ?: 0f,
             corners = style.corners ?: theme.metrics.cornerStyle, border = style.border?.let(::color), align = style.align ?: SkinAlign.Center,
@@ -147,7 +173,7 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
             look.face != null -> own.on(ground, theme.palette.text)
             // On a button that is filled; without a fill a style may give the word a colour of its own, beside an icon in the accent.
             look.word == WordPlace.Beside && (look.fill != null || skin.style(word.role).text == null) -> own.copy(text = look.text)
-            else -> own.on(look.fill ?: ground, look.text)
+            else -> own.on(look.fill.over(ground), look.text)
         }
     }
 
@@ -180,7 +206,18 @@ class WornSkin private constructor(val skin: ResolvedSkin, private val app: Them
     private fun color(paint: SkinPaint): Color? {
         if (paint == SkinPaint.None) return null
         val name = paint.name ?: return paint.fixed
-        return colors[name] ?: ThemeColor.entries.firstOrNull { it.key == name }?.of?.invoke(theme.palette) ?: skin.ownColors(theme.isDark)[name]
+        return colors[name] ?: wallpaperColor(name) ?: ThemeColor.entries.firstOrNull { it.key == name }?.of?.invoke(theme.palette) ?: skin.ownColors(theme.isDark)[name]
+    }
+
+    private fun wallpaperColor(name: String): Color? {
+        if (!skin.contract.isOnWallpaper) return null
+        val ink = if (isOverLight) NEARLY_BLACK else Color.White
+        return when (name) {
+            WallpaperColor.Ink.key -> ink
+            WallpaperColor.InkMuted.key -> ink.withAlpha(0.85f)
+            WallpaperColor.Veil.key -> if (isOverLight) Color.White else Color.Black
+            else -> null
+        }
     }
 
     // A skin with one set of colours may be a dark one in light mode: its window decides which
@@ -240,6 +277,11 @@ private fun Color.towards(other: Color, least: Float, grounds: List<Color>): Col
     for (step in 0..9) mix(other, step / 10f).let { mixed -> if (grounds.all { contrast(mixed, it) >= least }) return mixed }
     return other
 }
+
+/** What is seen where this fill lies on [ground]. */
+internal fun Color?.over(ground: Color): Color = if (this == null) ground else if (alpha == 255) this else ground.mix(withAlpha(1f), alpha / 255f)
+
+private val NEARLY_BLACK = rgb(0x1B1B1F)
 
 private fun readableOn(ground: Color): Color = if (contrast(Color.White, ground) >= contrast(Color.Black, ground)) Color.White else Color.Black
 

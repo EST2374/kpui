@@ -78,6 +78,8 @@ class SlotWord(
     val role: String,
     /** A sign instead of the [text]. */
     val icon: String? = null,
+    /** How many lines it may take: on one of six buttons beside each other a long word goes on below. */
+    val lines: Int = 1,
 )
 
 /** A part that the app draws itself, in the look it is given: a history, a camera's picture. */
@@ -85,6 +87,8 @@ class AreaSlot internal constructor(
     id: String, role: String, label: String, isRequired: Boolean, collapses: Boolean,
     /** The least room its content needs, and what it gets where a skin gives it no `weight`. */
     val room: Size,
+    /** The least height on a window higher than wide, where its content is ordered in another way than on its side. */
+    val upright: Float,
     /** What stands for the content in a skin's picture. */
     val sample: String,
     /** Whether what is drawn ends at its box. A light around a picture goes beyond it. */
@@ -129,6 +133,11 @@ class SkinScreen internal constructor(
      * the field and what it finds.
      */
     val typed: Set<Slot>,
+    /**
+     * The role of what this screen lies on, where that is a picture the app does not know: the user's wallpaper. Without
+     * a fill the picture shows, and the colours of a skin follow it ([WallpaperColor]).
+     */
+    val behind: String?,
 ) {
     /** What stands where [slot] has its place at times. */
     internal fun insteadOf(slot: Slot): List<Slot> = slots.filter { (it as? ActionSlot)?.insteadOf == slot.id }
@@ -163,8 +172,14 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
     /** The screens skins may arrange. */
     val screens: List<SkinScreen> get() = allScreens.values.toList()
 
+    /** Whether it has a screen that lies on the wallpaper. */
+    internal val isOnWallpaper: Boolean get() = allScreens.values.any { it.behind != null }
+
+    /** What stands for the wallpaper in a skin's picture. */
+    open val wallpaper: LinearGradient? get() = null
+
     /** The names of the styles slots have. */
-    val roles: Set<String> get() = all.values.flatMapTo(LinkedHashSet()) { listOfNotNull(it.role, (it as? ActionSlot)?.word?.role) + (it as? AreaSlot)?.inside?.keys.orEmpty() } + ownRoles
+    val roles: Set<String> get() = all.values.flatMapTo(LinkedHashSet()) { listOfNotNull(it.role, (it as? ActionSlot)?.word?.role) + (it as? AreaSlot)?.inside?.keys.orEmpty() } + allScreens.values.mapNotNull { it.behind } + ownRoles
 
     /** Roles of what the app draws itself outside of any slot, which a skin restyles as well. */
     protected open val ownRoles: List<String> get() = emptyList()
@@ -215,15 +230,15 @@ abstract class SkinContract(val app: String, val version: Int, private val defau
     /** A part the app draws itself, see [AreaSlot] and [Slot.collapses]. */
     protected fun area(
         id: String, role: String, label: String, room: Size, sample: String = "", required: Boolean = true, collapses: Boolean = false, clipped: Boolean = true,
-        covers: List<Slot> = emptyList(), inside: Map<String, String?> = emptyMap(), mostColumns: Int = 1,
+        covers: List<Slot> = emptyList(), inside: Map<String, String?> = emptyMap(), mostColumns: Int = 1, upright: Float = room.height,
         preview: (Div.(look: SlotLook, scale: Float) -> Unit)? = null,
-    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, sample, clipped, covers, inside, mostColumns, preview))
+    ): AreaSlot = slot(AreaSlot(id, role, label, required, collapses, room, upright, sample, clipped, covers, inside, mostColumns, preview))
 
     /** A screen made of [slots]; a slot may be on several. See [SkinScreen] for the rest. */
     protected fun screen(
         id: String, slots: List<Slot>, kept: Float = 0f, optional: Collection<Slot> = emptyList(), wide: Boolean = false,
-        flowing: Boolean = false, typed: Collection<Slot> = emptyList(),
-    ): SkinScreen = SkinScreen(this, id, slots, kept, optional.toSet(), wide, flowing, typed.toSet()).also {
+        flowing: Boolean = false, typed: Collection<Slot> = emptyList(), behind: String? = null,
+    ): SkinScreen = SkinScreen(this, id, slots, kept, optional.toSet(), wide, flowing, typed.toSet(), behind).also {
         require(allScreens.put(id, it) == null) { "The screen \"$id\" is there twice" }
     }
 
