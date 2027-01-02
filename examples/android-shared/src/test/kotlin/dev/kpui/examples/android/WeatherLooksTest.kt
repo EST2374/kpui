@@ -98,6 +98,20 @@ class WeatherLooksTest {
     }
 
     @Test
+    fun turnedOnInItsHoursTheDaysWeatherComesAtOnceAndAFailedLookWaits() {
+        val now = System.currentTimeMillis()
+        // Its hour was an hour ago and nothing was told today.
+        val choices = NoticeChoices(summary = true, summaryAt = ((WeatherNotices.minuteOfDay(now, 0) - 60).mod(24 * 60)))
+        WeatherNotices.keep(Kpui.settings("weather"), choices)
+        WeatherLooks.plan(app, choices)
+        assertEquals(0L, assertNotNull(jobs.getPendingJob(WeatherLooks.DAILY)).minLatencyMillis, "whoever turns it on sees what they asked for")
+
+        // A look ended and it is still to tell: no forecast came. Not again at once, in a circle.
+        WeatherLooks.plan(app, choices, after = true)
+        assertEquals(20 * 60_000L, assertNotNull(jobs.getPendingJob(WeatherLooks.DAILY)).minLatencyMillis)
+    }
+
+    @Test
     fun theDaysWeatherBecomesANotificationOfTheWeatherAndIsToldOnce() {
         val noon = SampleDates.DEC_6_2026_NOON
         val settings = SettingsStore.inMemory()
