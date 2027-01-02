@@ -2472,6 +2472,29 @@ private fun appShots(shot: Shot) {
         window.renderFrame()
         window.window.scroll(195f, 400f, 0f, 420f)
     }
+    // The weather's notifications (W5): the switches under the places, two of them on, and the dial
+    // for the hour of the day's weather.
+    for ((label, mode, dial) in listOf(Triple("weather-notifications", ThemeMode.Light, false), Triple("weather-notifications-dark", ThemeMode.Dark, false), Triple("weather-notifications-time", ThemeMode.Light, true))) {
+        val model = dev.kpui.examples.apps.weather.WeatherModel(
+            dev.kpui.examples.apps.weather.SampleWeather { noon }, clock = { noon }, warningService = dev.kpui.examples.apps.weather.SampleWarnings { noon },
+            planner = { _, _ -> },
+        )
+        shot(label, 390, 800, mode, { dev.kpui.examples.apps.weather.WeatherView(model, dev.kpui.examples.apps.weather.weatherThemes(it), animate = false) }) { window ->
+            model.add(dev.kpui.examples.apps.weather.SampleWeather.PLACES[0])
+            model.useNotices(dev.kpui.examples.apps.weather.NoticeChoices(summary = true, rain = true))
+            model.openPlaces()
+            window.advance(dev.kpui.Nav.SLIDE_MILLIS.toLong())
+            window.renderFrame()
+            // To the end of the page: the line under the switches says what they cost.
+            window.scrollTo("notice-warnings")
+            window.renderFrame()
+            window.window.scroll(195f, 400f, 0f, 400f)
+            if (dial) {
+                window.renderFrame()
+                window.click("notice-summary-time")
+            }
+        }
+    }
     // The rain radar (W5): the way to it on the page, and its own page as a front comes in. Without
     // a map under the rain, which would come from a server.
     for ((label, mode) in listOf("weather-radar" to ThemeMode.Light, "weather-radar-dark" to ThemeMode.Dark, "top-weather-radar-light" to ThemeMode.Light, "top-weather-radar-dark" to ThemeMode.Dark)) {

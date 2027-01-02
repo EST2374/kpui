@@ -2069,6 +2069,29 @@ Items marked "maybe" are wanted but are the first to drop if they cost more than
   severe also as a line under the temperature. Fetched after the forecast and kept with it,
   so they show offline until they are over. Two cases in `WeatherTest`, pictures in
   `examples/apps/build/weather/`. Not yet checked on a phone.
+  **Notifications** (2027-01-01, the maintainer's wish: "pop-ups now and then, with the weather
+  now"): three kinds, each a switch under the places and each a channel of its own in Android's
+  settings, all off as the app comes, since Android asks for the permission and a look in the
+  background costs something. *The day's weather* once a day from an hour the user picks
+  ("Vienna: 4°, partly cloudy", "Today 1° to 9°. Rain likely around 15:00."), not later than four
+  hours after it, when it would be no news. *Rain soon* before rain or snow begins in the next
+  two hours by the quarters of the forecast ("Rain from around 15:45"), once per rain, not for a
+  few drops, not for rain that falls already, and only between 7 and 22 o'clock. *Warnings* when
+  a weather service's warning is new or has risen a level (Austria, as the warnings themselves);
+  an orange or red one at once, a yellow one by day. They are about the place the app shows, as
+  the widgets are, and a notification that is over leaves the screen by itself. What is due and
+  what was told is common code (`WeatherNotices`, no clock and no system of its own), so it is
+  tested on the JVM. On Android `WeatherLooks` plans the looks with `JobScheduler`, which costs
+  the battery least: no exact alarm, no service that stays, a look only with a network and put
+  together with other apps' work. Rain and warnings look once an hour and not on a low battery,
+  the day's weather alone once a day; a look that could tell nothing (rain alone, at night) asks
+  no server, only the place shown is fetched, and a forecast younger than half an hour is not
+  fetched again, whether the widgets or a look got it. The desktop, the native program and the
+  browser have nothing that looks while they are closed and offer no such switches.
+  `WeatherNoticesTest` (twelve cases), `WeatherLooksTest` on the simulated Android (five),
+  screenshots `weather-notifications`, `-dark` and `-time`. Left for a phone: that Android
+  starts the looks as planned, also in Doze and with its battery saver, and what a day of them
+  costs.
   The home page now sits on an animated scene in the manner of Samsung's weather (the
   maintainer's wish): the place's sky at its hour (sun or moon on their arc, stars, soft
   clouds, hills and mist, rain, snow, fog, lightning), and a person whose day follows the
