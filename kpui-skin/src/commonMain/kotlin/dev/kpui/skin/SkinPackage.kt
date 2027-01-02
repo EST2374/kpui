@@ -115,6 +115,10 @@ class SkinPackage(val manifest: String, val files: Map<String, ByteArray> = empt
             }
         }
 
+        /** The ZIP file that [read] makes this [manifest] and the pictures in [files] of. */
+        internal fun write(manifest: String, files: Map<String, ByteArray>): ByteArray =
+            SkinZip.write(mapOf(MANIFEST to manifest.encodeToByteArray()) + files.mapKeys { FOLDER + it.key })
+
         /** The manifest that [bytes] are. Some editors on Windows put a mark before the text. */
         internal fun text(bytes: ByteArray): String = bytes.decodeToString().removePrefix("\uFEFF")
     }

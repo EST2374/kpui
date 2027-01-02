@@ -21,6 +21,8 @@ fun calculator(args: Array<String>) {
     val settings = Kpui.settings("calculator")
     val model = CalculatorModel(settings)
     val skins = calculatorSkins(settings, skinFolder("calculator"))
+    // No way to hand a file on yet: the text of a skin that is made here can be copied.
+    skins.hand = null
     application {
         argument(args, "skin")?.let { path ->
             skins.follow(designedSkin(path)::read) { check ->

@@ -153,6 +153,7 @@ class SkinHost(
 
     /** Lets go of the pictures that only the page with the skins showed, and of the files of skins that are gone and what was changed about them. */
     private fun tidy() {
+        made.intersect(added().mapNotNull { it.id }.toSet()).let { if (it != made) made = it }
         (changes.keys - included.map { it.id }.toSet() - added().mapNotNull { it.id }.toSet()).let { if (it.isNotEmpty()) changes = changes - it }
         val store = store ?: return
         loading?.cancel()
@@ -163,7 +164,9 @@ class SkinHost(
         asked.retainAll { it in pictured }
         launch {
             try {
-                for (name in store.list()) if (added().none { it.hasPictures && fileOf(it.id!!) == name }) store.delete(name)
+                // What is being worked on may have the pictures of a skin that is gone.
+                val from = begun.firstOrNull()?.let(::fileOf)
+                for (name in store.list()) if (name != from && added().none { it.hasPictures && fileOf(it.id!!) == name }) store.delete(name)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -210,6 +213,8 @@ class SkinHost(
     fun choose(skin: ResolvedSkin) {
         draft = null
         lastRemoved = null
+        lastDiscarded = null
+        problem = null
         chosen = skin.id
     }
 
@@ -224,6 +229,7 @@ class SkinHost(
         val skin = designed(chosen)?.takeIf { !it.isDefault } ?: return
         problem = null
         lastRemoved = null
+        lastDiscarded = null
         offer = null
         adjustment = SkinAdjustment(skin, validator, changes[skin.id] ?: SkinChanges.None) { new ->
             if (new != (changes[skin.id] ?: SkinChanges.None)) changes = if (new.isEmpty) changes - skin.id else changes + (skin.id to new)
@@ -238,6 +244,151 @@ class SkinHost(
 
     /** Whether the user changed something about this [skin]. */
     fun isChanged(skin: ResolvedSkin): Boolean = skin.id in changes
+
+    // ---- a skin that is made here -----------------------------------------------------------
+
+    /** The skin a designer is working on, in the place of the skins while the page is open. */
+    var workshop: SkinWorkshop? by state(null)
+        private set
+
+    // The one that was begun last and is not finished: the id of the skin it was made from, its manifest and its name.
+    private var begun: List<String> by saved("skin-workshop", emptyList(), settings, { SkinJson.write(it) }, ::words)
+
+    // The ids of the user's skins that were made here and not by somebody else.
+    private var made: Set<String> by saved("skin-made", emptySet(), settings, { SkinJson.write(it.toList()) }, { words(it)?.toSet() })
+
+    private fun words(text: String): List<String>? = try {
+        (SkinJson.parse(text) as? List<*>)?.filterIsInstance<String>()
+    } catch (e: IllegalArgumentException) {
+        null
+    }
+
+    /** The name of the skin that was begun and is not finished, if there is one: [make] goes on with it. */
+    val unfinished: String? get() = begun.getOrNull(2)
+
+    /** Whether [skin] is the user's own work, which [make] changes. Of any other it makes a new one. */
+    fun isMade(skin: ResolvedSkin): Boolean = skin.id in made
+
+    /**
+     * Opens the workshop: with what was not finished there, or else with the skin that is worn. One that was made here is
+     * gone on with as its next version; any other is where a new one begins.
+     */
+    fun make() {
+        problem = null
+        lastRemoved = null
+        lastDiscarded = null
+        offer = null
+        endAdjustment()
+        val (from, text) = begun.takeIf { it.size == 3 } ?: current.let { skin ->
+            val start = if (isMade(skin)) skin.manifest.copy(version = skin.manifest.version + 1) else SkinWorkshop.begin(skin, newId())
+            listOf(skin.id, start.write(), start.name)
+        }
+        val shop = SkinWorkshop(contract, validator, from, text, ::wear)
+        workshop = shop
+        // One that is new has to be changed before there is anything to keep of it.
+        if (begun.isNotEmpty()) wear(shop)
+        launch { shop.illustrate() }
+    }
+
+    private fun newId(): String {
+        while (true) {
+            val id = "my-" + List(6) { LETTERS.random() }.joinToString("")
+            if (skins.none { it.id == id }) return id
+        }
+    }
+
+    private fun wear(shop: SkinWorkshop) {
+        if (shop.check.isClean) draft = shop.check.skin
+        begun = listOf(shop.from, shop.text, shop.shown.name)
+    }
+
+    private suspend fun SkinWorkshop.illustrate() {
+        val files = try {
+            store?.takeIf { shown.manifest.pictures.isNotEmpty() }?.read(fileOf(from))?.let { SkinPackage.read(it).files }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }.orEmpty()
+        illustrate(files, SkinPackage(text, files).pictures(ArrayList()))
+        if (workshop === this && begun.isNotEmpty()) wear(this)
+    }
+
+    /** Goes back to the skins. What was done is kept, and [make] goes on with it. */
+    fun leaveWorkshop() {
+        workshop?.release()
+        workshop = null
+    }
+
+    // What was thrown away last, until the page closes or something else is done.
+    private var lastDiscarded: List<String>? by state(null)
+
+    /** The name of the unfinished skin that was thrown away last: [undoDiscard] brings it back. */
+    val discarded: String? get() = lastDiscarded?.getOrNull(2)
+
+    /** Throws away what was begun. */
+    fun discardWorkshop() {
+        val before = begun
+        forgetWorkshop()
+        problem = null
+        lastRemoved = null
+        lastDiscarded = before.ifEmpty { null }
+    }
+
+    private fun forgetWorkshop() {
+        leaveWorkshop()
+        begun = emptyList()
+        draft = null
+    }
+
+    /** Brings back what [discardWorkshop] threw away, and goes on with it. */
+    fun undoDiscard() {
+        begun = lastDiscarded ?: return
+        make()
+    }
+
+    /** Keeps the finished skin among the user's [own] and wears it. Only a clean one is taken. */
+    fun finishWorkshop() {
+        val shop = workshop?.takeIf { it.isReady } ?: return
+        val skin = shop.check.skin
+        problem = null
+        val there = skins.find { it.id == skin.id }
+        // Somebody else's, or one that comes with the app: the id was changed by hand.
+        if (there != null && (there.id != shop.from || !isMade(there))) {
+            problem = "${there.name} has the id ${skin.id} already. This one needs another, in its text."
+            return
+        }
+        take(skin, shop.text, shop.packed()) { workshop === shop }
+    }
+
+    private fun SkinWorkshop.packed(): ByteArray? {
+        val names = check.skin.manifest.pictures
+        return if (names.isEmpty()) null else SkinPackage.write(text, files.orEmpty().filterKeys { it in names })
+    }
+
+    /**
+     * Hands a file on that the user wants to give to others: to the system, unless the app knows better. A computer has
+     * nobody to ask, and there an app saves it. `null` where there is no way at all, and then it is not offered.
+     */
+    var hand: (suspend (Window, SharedFile) -> Unit)? = { window, file -> window.shareFiles(listOf(file), file.name) }
+
+    /** Gives the skin in the workshop to others as a file, a manifest or with pictures a ZIP file. Only a clean one is given. */
+    fun share(window: Window) {
+        val shop = workshop?.takeIf { it.isReady } ?: return
+        val hand = hand ?: return
+        val zip = shop.packed()
+        val name = shop.check.skin.name.map { if (it.isLetterOrDigit()) it else '-' }.joinToString("").trim('-').ifEmpty { "skin" }
+        val file = if (zip != null) SharedFile("$name.zip", "application/zip", zip) else SharedFile("$name.json", "application/json", shop.text.encodeToByteArray())
+        launch {
+            try {
+                hand(window, file)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                problem = "${shop.check.skin.name} could not be shared. ${reasonOf(e)}".trim()
+            }
+        }
+    }
 
     // ---- a skin from a file ---------------------------------------------------------------
 
@@ -270,21 +421,24 @@ class SkinHost(
     fun close() {
         isOpen = false
         endAdjustment()
+        leaveWorkshop()
         offer = null
         problem = null
         lastRemoved = null
+        lastDiscarded = null
         tidy()
     }
 
     /** One step back, for the Escape key: from a file or an adjustment to the skins, and from them to the app. */
     fun back() {
-        if (offer != null) decline() else if (adjustment != null) endAdjustment() else close()
+        if (offer != null) decline() else if (adjustment != null) endAdjustment() else if (workshop != null) leaveWorkshop() else close()
     }
 
     /** Asks the user for the file of a skin and opens it. */
     fun pick(window: Window) {
         problem = null
         lastRemoved = null
+        lastDiscarded = null
         launch { window.pickFiles(TYPES).firstOrNull()?.let { look(it) } }
     }
 
@@ -299,9 +453,11 @@ class SkinHost(
     private suspend fun look(file: PickedFile) {
         open()
         endAdjustment()
+        leaveWorkshop()
         offer = null
         problem = null
         lastRemoved = null
+        lastDiscarded = null
         // Only what can be a manifest is read: a picker may offer a film.
         val tooLong = "${file.name} is too large for a skin."
         if ((file.size ?: 0L) > MOST_BYTES) {
@@ -353,20 +509,24 @@ class SkinHost(
     fun add() {
         val offered = offer ?: return
         if (!offered.check.isClean) return
-        val skin = offered.check.skin
+        // Unless its user has gone back meanwhile. The file goes when the page closes.
+        take(offered.check.skin, offered.text, offered.zip) { offer === offered }
+    }
+
+    /** Keeps a clean [skin] and wears it, if it [isWanted] still once its file is written. */
+    private fun take(skin: ResolvedSkin, text: String, zip: ByteArray?, isWanted: () -> Boolean) {
         val there = added()
         if (there.none { it.id == skin.id } && there.size >= MOST_FILES) {
             offer = null
             problem = "There is room for $MOST_FILES skins of your own. Remove one, then add this one again."
             return
         }
-        val zip = offered.zip ?: return keep(offered)
+        if (zip == null) return keep(skin, text, hasFile = false)
         if (keeping != null) return
         keeping = launch {
             try {
                 store?.write(fileOf(skin.id), zip)
-                // Unless its user has gone back meanwhile. The file goes when the page closes.
-                if (offer === offered) keep(offered)
+                if (isWanted()) keep(skin, text, hasFile = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -381,15 +541,20 @@ class SkinHost(
     // The skin whose file is being written just now.
     private var keeping: Job? = null
 
-    private fun keep(offered: SkinOffer) {
-        val skin = offered.check.skin
+    private fun keep(skin: ResolvedSkin, text: String, hasFile: Boolean) {
         val there = added()
-        files = if (there.any { it.id == skin.id }) there.map { if (it.id == skin.id) offered.text else it.text } else there.map { it.text } + offered.text
+        files = if (there.any { it.id == skin.id }) there.map { if (it.id == skin.id) text else it.text } else there.map { it.text } + text
         // Its pictures are here already, and need not come from the disk.
-        if (offered.zip != null) added().find { it.id == skin.id }?.let { one ->
+        if (hasFile) added().find { it.id == skin.id }?.let { one ->
             asked.add(one.text)
             pictured = pictured + (one.text to skin)
         }
+        if (workshop != null) {
+            made = made + skin.id
+            // What was changed about it is in it now.
+            changes = changes - skin.id
+            forgetWorkshop()
+        } else made = made - skin.id
         choose(skin)
         // Closed, the page lets the app be seen in it.
         close()
@@ -410,6 +575,7 @@ class SkinHost(
     fun undoRemove() {
         val before = lastRemoved ?: return
         lastRemoved = null
+        lastDiscarded = null
         files = before.files
         chosen = before.chosen
     }
@@ -460,6 +626,9 @@ class SkinHost(
 
         // Of a manifest alone: a letter takes up to four bytes.
         const val MOST_LETTERS = SkinManifest.MAX_LENGTH * 4L
+
+        // What an id is made of: none that are easily taken for each other.
+        const val LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"
 
         // So many pixels of pictures are in the memory at once while the page is open, four bytes each, and one skin more.
         const val MOST_PIXELS = 2 * SkinPackage.MAX_PIXELS

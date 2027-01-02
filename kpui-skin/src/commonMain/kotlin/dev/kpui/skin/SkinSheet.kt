@@ -20,7 +20,9 @@ fun ParentElement.skinSheet(themes: SkinThemes, vararg screens: SkinScreen, titl
     return sheet(host.isOpen, onClose = host::close, style = { id("skins") }) {
         val offer = host.offer
         val adjustment = host.adjustment
+        val workshop = host.workshop
         when {
+            workshop != null -> workshopPage(workshop, host, themes)
             adjustment != null -> adjustedSkin(adjustment, host, screens.first(), themes)
             offer == null -> skinList(host, themes, screens.first(), title)
             offer.check.isClean -> offeredSkin(offer, host, themes, screens)
@@ -76,7 +78,17 @@ private fun Div.skinList(host: SkinHost, themes: SkinThemes, screen: SkinScreen,
             }
         }
     }
-    if (!chosen.isDefault) button("Adjust ${chosen.name}") { id("adjust-skin"); minH(TOUCH.px); flexNone(); onClick { host.adjust() } }
+    val unfinished = host.unfinished
+    div {
+        row(); wrap(); gap(8.px); flexNone()
+        // What is being made has its colours in the workshop.
+        if (!chosen.isDefault && host.skins.any { it === chosen }) button("Adjust ${chosen.name}") { id("adjust-skin"); minH(TOUCH.px); grow(); onClick { host.adjust() } }
+        val words = if (unfinished != null) "Go on with $unfinished" else if (host.isMade(chosen)) "Change ${chosen.name}" else "Make your own"
+        button(words) { id("make-skin"); minH(TOUCH.px); grow(); onClick { host.make() } }
+    }
+    host.discarded?.let { gone ->
+        snackbar("$gone thrown away", action = "Undo", onAction = host::undoDiscard, floating = false, style = { id("skin-discarded"); flexNone() })
+    }
     host.removed?.let { gone ->
         snackbar("${gone.name} removed", action = "Undo", onAction = host::undoRemove, floating = false, style = { id("skin-removed"); flexNone() })
     }

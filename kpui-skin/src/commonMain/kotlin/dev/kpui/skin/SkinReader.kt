@@ -284,9 +284,7 @@ internal class SkinReader(
             else instead(known[id])?.let { arrangement.wrong("root", "\"$id\" comes by itself where \"$it\" is") }
         }
         for ((id, times) in there.groupingBy { it }.eachCount()) if (times > 1) arrangement.wrong("root", "\"$id\" is there $times times")
-        // Above an open keyboard only what is typed with has to be there.
-        fun isNeeded(slot: Slot) = if (rule == SizeRule.Low) slot in screen.typed else slot.isRequired && slot !in screen.optional
-        for (slot in screen.slots) if (isNeeded(slot) && slot.id !in there && slot.id !in covered && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
+        for (slot in screen.slots) if (screen.needs(slot, rule) && slot.id !in there && slot.id !in covered && instead(slot) == null) arrangement.wrong("root", "\"${slot.id}\" (${slot.label}) is missing")
     }
 
     /** An object of the manifest: each value read by its type, what is wrong told with its path. */
@@ -450,4 +448,11 @@ internal fun Node.slots(): List<String> = when (this) {
     is Place -> listOf(slot)
     is Page -> listOf(slot) + top?.slots().orEmpty() + bottom?.slots().orEmpty()
     is Picture, is Space -> emptyList()
+}
+
+/** The parts of this arrangement that fill a place and scroll there, with others lying over them. */
+internal fun Node.pages(): List<Page> = when (this) {
+    is Box -> children.flatMap { it.pages() }
+    is Page -> listOf(this) + top?.pages().orEmpty() + bottom?.pages().orEmpty()
+    else -> emptyList()
 }

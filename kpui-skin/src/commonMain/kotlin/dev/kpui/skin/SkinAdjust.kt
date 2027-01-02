@@ -32,45 +32,56 @@ internal fun Div.adjustedSkin(work: SkinAdjustment, host: SkinHost, screen: Skin
                 text(words) { size(14.px); if (!work.isHardToRead && !work.isTooTight) color(outer.textMuted) }
                 if (work.isHardToRead || work.isTooTight) button(if (work.isHardToRead) "Make it readable" else "Make it fit", ButtonVariant.Primary) {
                     id("adjust-mend"); selfStart(); minH(TOUCH.px)
-                    onClick { work.picked = null; work.typed = null; work.mend() }
+                    onClick { work.shut(); work.mend() }
                 }
             }
         }
     }
     div {
         id("adjust-list"); col(); gap(4.px); pr(12.px); overflowYScroll(); maxH((room.height * SHARE).px); minH(0.px)
-        val tokens = work.shown.manifest.tokens
-        val colors = work.colors(isDark)
-        if (colors.isNotEmpty()) {
-            title("Colours")
-            if (work.hasBothModes) div {
-                pb(4.px); flexNone()
-                segmentedButton(listOf(false, true), isDark, label = { if (it) "Dark mode" else "Light mode" }, style = { id("adjust-mode"); label("Colours for") }) {
-                    work.inDark = it
-                    work.picked = null
-                    work.typed = null
-                }
-            }
-            for ((name, color) in colors) colour(work, name, color, isDark)
-        }
-        if (tokens.sizes.isNotEmpty()) title("Sizes")
-        for ((name, size) in tokens.sizes) {
-            val words = nameOf(name)
-            div {
-                col(); gap(2.px); py(4.px); flexNone()
-                div { row(); justifyBetween(); text(words); text(size.roundToInt().toString()) { color(outer.textMuted) } }
-                slider(size, work.rangeOf(name), 1f, thumbSize = THUMB.px, style = { id("adjust-size-$name"); label(words); h(TOUCH.px) }) { work.setSize(name, it.roundToInt().toFloat()) }
-            }
-        }
-        val metrics = (work.shown.wear(screen.contract.light)).theme.metrics
-        choice("Corners", CornerStyle.entries, metrics.cornerStyle, "corners", { it.name }, work::setCorners)
-        choice("Font", SkinFont.entries, SkinFont.entries.find { it.family == metrics.fontFamily } ?: SkinFont.Sans, "font", { FONT_NAMES.getValue(it) }, work::setFont)
+        adjustControls(work, isDark)
     }
     answers {
         if (work.canUndoReset) button("Undo", ButtonVariant.Ghost) { id("adjust-undo"); onClick { work.undoReset() } }
-        else button("Reset", ButtonVariant.Ghost, enabled = !work.changes.isEmpty) { id("adjust-reset"); label("Take back all changes"); onClick { work.picked = null; work.typed = null; work.reset() } }
+        else button("Reset", ButtonVariant.Ghost, enabled = !work.changes.isEmpty) { id("adjust-reset"); label("Take back all changes"); onClick { work.shut(); work.reset() } }
         button("Done", ButtonVariant.Primary) { id("adjust-done"); onClick { host.endAdjustment() } }
     }
+}
+
+/** Forgets which colour is open, for when all of them become others. */
+internal fun SkinAdjustment.shut() {
+    picked = null
+    typed = null
+}
+
+/** A control for every colour and size that the skin in [work] has a name for, and its corners and font. */
+internal fun Div.adjustControls(work: SkinAdjustment, isDark: Boolean) {
+    val outer = theme.palette
+    val tokens = work.shown.manifest.tokens
+    val colors = work.colors(isDark)
+    if (colors.isNotEmpty()) {
+        title("Colours")
+        if (work.hasBothModes) div {
+            pb(4.px); flexNone()
+            segmentedButton(listOf(false, true), isDark, label = { if (it) "Dark mode" else "Light mode" }, style = { id("adjust-mode"); label("Colours for") }) {
+                work.inDark = it
+                work.shut()
+            }
+        }
+        for ((name, color) in colors) colour(work, name, color, isDark)
+    }
+    if (tokens.sizes.isNotEmpty()) title("Sizes")
+    for ((name, size) in tokens.sizes) {
+        val words = nameOf(name)
+        div {
+            col(); gap(2.px); py(4.px); flexNone()
+            div { row(); justifyBetween(); text(words); text(size.roundToInt().toString()) { color(outer.textMuted) } }
+            slider(size, work.rangeOf(name), 1f, thumbSize = THUMB.px, style = { id("adjust-size-$name"); label(words); h(TOUCH.px) }) { work.setSize(name, it.roundToInt().toFloat()) }
+        }
+    }
+    val metrics = (work.shown.wear(work.skin.contract.light)).theme.metrics
+    choice("Corners", CornerStyle.entries, metrics.cornerStyle, "corners", { it.name }, work::setCorners)
+    choice("Font", SkinFont.entries, SkinFont.entries.find { it.family == metrics.fontFamily } ?: SkinFont.Sans, "font", { FONT_NAMES.getValue(it) }, work::setFont)
 }
 
 private fun Div.title(words: String) {

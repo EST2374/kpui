@@ -70,6 +70,9 @@ class SkinValidator(private val contract: SkinContract) {
         return SkinCheck(settle(skin, issues), issues)
     }
 
+    /** What of [skin] cannot be read. */
+    internal fun faults(skin: ResolvedSkin): List<SkinIssue> = readable(skin)
+
     /** Whether every text of [skin] can be read: the part of the check that its colours decide. */
     internal fun isReadable(skin: ResolvedSkin): Boolean = readable(skin).isEmpty()
 
@@ -284,12 +287,6 @@ class SkinValidator(private val contract: SkinContract) {
         }
         // Ten digits that are too small are one mistake, but the designer wants to know which.
         return if (issues.size <= MOST) issues else issues.take(MOST) + SkinIssue(part, path, "and ${issues.size - MOST} more of this kind")
-    }
-
-    private fun Node.pages(): List<Page> = when (this) {
-        is Box -> children.flatMap { it.pages() }
-        is Page -> listOf(this) + top?.pages().orEmpty() + bottom?.pages().orEmpty()
-        else -> emptyList()
     }
 
     /** The slots over this page that its content would pass behind, letter on letter. A line of text goes up with it instead. */

@@ -78,6 +78,8 @@ class SkinAdjustment internal constructor(
     val skin: ResolvedSkin,
     private val validator: SkinValidator,
     start: SkinChanges,
+    /** Whether what cannot be read or used is told to [keep] too: to a designer, who sees what is wrong beside it. */
+    private val keepsAll: Boolean = false,
     private val keep: (SkinChanges) -> Unit,
 ) : Entity() {
     /** What is changed so far. */
@@ -142,9 +144,9 @@ class SkinAdjustment internal constructor(
         shown = skin.with(new)
         isHardToRead = !validator.isReadable(shown)
         if (checkRoom) isTooTight = !validator.isUsable(shown)
-        if (isHardToRead || isTooTight) return
-        fine = new
-        keep(new)
+        val isFine = !isHardToRead && !isTooTight
+        if (isFine) fine = new
+        if (isFine || keepsAll) keep(new)
     }
 
     /** The names of its colours in light or [dark] mode, in the order its designer wrote them. */
@@ -197,11 +199,12 @@ class SkinAdjustment internal constructor(
      */
     fun mend() {
         if (isHardToRead) shade()?.let { put(it, checkRoom = false) }
-        if (!isHardToRead && !isTooTight) return
+        // A designer's arrangement may be too tight whatever the colours are.
+        if (!isHardToRead && (!isTooTight || keepsAll)) return
         for (step in 1..STEPS) {
             val between = between(changes, fine, step / STEPS.toFloat())
             val skin = skin.with(between)
-            if (validator.isReadable(skin) && validator.isUsable(skin)) return put(between, checkRoom = true)
+            if (validator.isReadable(skin) && (keepsAll || validator.isUsable(skin))) return put(between, checkRoom = true)
         }
         put(fine, checkRoom = true)
     }

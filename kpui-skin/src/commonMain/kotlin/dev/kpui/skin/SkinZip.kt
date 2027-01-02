@@ -78,6 +78,30 @@ internal object SkinZip {
         return out
     }
 
+    /** An archive of [files] by their names, which are of plain letters. Nothing is packed: pictures are already, and the rest is small. */
+    fun write(files: Map<String, ByteArray>): ByteArray {
+        val out = ByteArray(files.entries.sumOf { (name, bytes) -> LOCAL_SIZE + DIRECTORY_SIZE + 2 * name.length + bytes.size } + END_SIZE)
+        var at = 0
+        fun short(value: Int) { out[at++] = value.toByte(); out[at++] = (value shr 8).toByte() }
+        fun int(value: Int) { short(value); short(value shr 16) }
+        fun all(bytes: ByteArray) { bytes.copyInto(out, at); at += bytes.size }
+        // What both headers of a file have: version 1.0, no flags, stored, 1 January 1980, which is as far back as it goes.
+        fun common(name: String, bytes: ByteArray) {
+            short(10); short(0); short(STORED); short(0); short(0x21)
+            int(checksum(bytes)); int(bytes.size); int(bytes.size); short(name.length); short(0)
+        }
+        val headers = files.map { (name, bytes) -> at.also { int(LOCAL); common(name, bytes); all(name.encodeToByteArray()); all(bytes) } }
+        val directory = at
+        for ((i, file) in files.entries.withIndex()) {
+            int(DIRECTORY); short(10); common(file.key, file.value)
+            short(0); short(0); short(0); int(0); int(headers[i])
+            all(file.key.encodeToByteArray())
+        }
+        val end = at
+        int(END); short(0); short(0); short(files.size); short(files.size); int(end - directory); int(directory); short(0)
+        return out
+    }
+
     /** The bytes of [entry], checked against its checksum. */
     suspend fun read(zip: ByteArray, entry: Entry): ByteArray {
         val from = start(zip, entry)

@@ -481,6 +481,39 @@ app's own look is not adjusted there: its colour and corners are in kpui Setting
 - **After an update of the app or the skin** that they do not go with any more, the skin is worn without the colours, or
   without the sizes, and they can be mended on the same page.
 
+## Making a skin in the app
+
+"Make your own" on the page with the skins opens the workshop on a copy of the skin that is worn, the app's own look
+included. Nobody has to start from an empty file, and nobody needs a computer. It is the same page in every app and on every
+platform. Next to a picture of the app, or above it on a phone, it has four parts:
+
+- **Arrange.** The picture is the app, drawn with examples. A part is dragged onto another and they change places; without
+  dragging, a tap on the one, "Swap" and a tap on the other do the same. What is chosen can be made larger and smaller,
+  moved up and down with the block it is in, and left out if the contract lets it. What is left out waits under "Left out".
+  Every screen and every size that the app has an arrangement for is in the list above it.
+- **Colours.** The controls of "Adjust", and here they write into the skin.
+- **Text.** The whole manifest, with what the validator says about it underneath. What is arranged shows up in it and
+  the other way round, so somebody can begin with a finger and go on with the text, or bring one from a text editor.
+- **Name.** What it is called and by whom.
+
+![The workshop: a key is dragged onto another, a part with a fault, the colours and the manifest as text](images/skin-workshop.png)
+
+- **The app wears what is being made**, whenever it has no fault, so it can be tried out at once: leaving the page keeps the
+  work, and "Go on with" takes it up again, also after the next start (`skin-workshop` in the settings). With a fault the
+  app stays with the last that had none, and the parts that it is about have a red frame in the picture.
+- **Undo** takes back every step, those in the text too. What was thrown away comes back with the "Undo" that the page
+  offers then.
+- **"Keep"** makes it one of the user's own skins, and only if it is clean. Made here, it can be changed again, and counts as its
+  next version then. A skin that somebody else made is copied instead, with an `id` of its own.
+- **"Share"** gives it away as the file that "From a file" takes: a manifest, or with pictures a ZIP file. That is
+  the way to whoever it is for, and the way to a computer. A program without a dialog for files has no such button
+  (`SkinHost.hand`).
+
+A screen that the skin leaves to the app is in the workshop in the app's arrangement. With the first thing that is
+changed there it becomes the skin's own. Its forms are written out then, and a colour that could not be read on it is replaced
+by the nearest that can. The workshop does not make new styles and brings in no new pictures: that is for the text, and for a
+program that makes ZIP files.
+
 ## An app gets skins
 
 1. Write its contract, an `object` of `SkinContract` with the slots of a screen and the app's own look as
@@ -547,9 +580,10 @@ Each step is a branch of its own and leaves the app working.
 - [x] **SK15 What a user changes.** Colours, sizes, corners and the font of a skin, above. *Done when* they
   outlast an update of the skin, and nothing that somebody does to a skin that comes with an app makes it unusable
   (`SkinAdjustTest` tries the worst colours on all of them).
-- [ ] **SK10 A tool for designers.** The web page of the calculator with a manifest beside it and the
-  validator's answers under it.
-
+- [x] **SK10 A workshop for designers.** A skin is made in the app itself, above: parts dragged to their places, colours,
+  the manifest as text with the validator's answers under it, and a file to give away. *Done when* every skin of
+  every app can be begun with and every screen of it can be arranged (`SkinWorkshopTest`), a fault on the way never
+  reaches the app, and nothing is lost by a restart.
 - [ ] **SK11 A marketplace.** Below; needs SK5 and SK6 and accounts from kpui-backend.
 
 ## The marketplace (planned)

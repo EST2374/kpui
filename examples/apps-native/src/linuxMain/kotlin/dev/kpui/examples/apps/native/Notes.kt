@@ -22,6 +22,8 @@ fun notes(args: Array<String>) {
     val model = if (store != null) NotesModel(store, Kpui.settings("notes"), ClockDates(), LinuxNotes)
     else NotesModel(platform = LinuxNotes)
     val skins = notesSkins(Kpui.settings("notes"), skinFolder("notes"))
+    // No way to hand a file on yet: the text of a skin that is made here can be copied.
+    skins.hand = null
     application {
         window(title = "Notes", width = 420, height = 780) { NotesView(model, skins = skins) }.onClosed = {
             skins.release()

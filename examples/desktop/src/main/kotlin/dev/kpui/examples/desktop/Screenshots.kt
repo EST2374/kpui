@@ -1709,6 +1709,42 @@ private fun appShots(shot: Shot) {
         it.click("adjust-done")
         it.window.keyDown(Keys.Escape)
     }
+    // The workshop: a part that is picked, one that is carried to another, the text with a fault, the colours, and a wide window.
+    fun making(window: HeadlessWindow) {
+        window.click("tools.look")
+        window.click("make-skin")
+        window.settle()
+    }
+    fun carried(window: HeadlessWindow, from: String, to: String) {
+        fun middle(key: String) = window.find { it.key == "part-$key" }.single().bounds.center
+        val (start, end) = middle(from) to middle(to)
+        window.window.mouseDown(start.x, start.y)
+        for (step in 1..4) window.window.mouseMove(start.x + (end.x - start.x) * step / 4, start.y + (end.y - start.y) * step / 4)
+        window.renderFrame()
+    }
+    fun faulty(window: HeadlessWindow) {
+        making(window)
+        window.click("part-keypad.equals")
+        window.settle()
+        window.click("part-tool-swap")
+        window.click("part-tools.look")
+        window.settle()
+    }
+    skinned("calculator-skin-workshop", "Paper", ThemeMode.Light) { making(it); it.click("part-keypad.equals") }
+    skinned("calculator-skin-workshop-drag", "Pocket", ThemeMode.Dark) { making(it); carried(it, "keypad.equals", "keypad.clear") }
+    skinned("calculator-skin-workshop-start", "kpui", ThemeMode.Light, interact = ::making)
+    // A swap that does not fit: the long display where a small button was.
+    skinned("calculator-skin-workshop-fault", "Paper", ThemeMode.Light) {
+        making(it)
+        carried(it, "display.primary", "keypad.digit.7")
+        val end = it.find { one -> one.key == "part-keypad.digit.7" }.single().bounds.center
+        it.window.mouseUp(end.x, end.y)
+    }
+    skinned("calculator-skin-workshop-small", "Paper", ThemeMode.Light, 360, 640, interact = ::faulty)
+    skinned("calculator-skin-workshop-colours", "Paper", ThemeMode.Light) { making(it); it.clickText("Colours") }
+    skinned("calculator-skin-workshop-text", "Paper", ThemeMode.Light) { faulty(it); it.clickText("Text") }
+    skinned("calculator-skin-workshop-name", "Paper", ThemeMode.Light) { making(it); it.clickText("Name") }
+    skinned("calculator-skin-workshop-wide", "Paper", ThemeMode.Light, 1280, 860) { making(it); it.click("part-display.primary"); it.clickText("Text", within = "workshop-pages") }
     fun sent(window: HeadlessWindow, file: PickedFile = harbour("calculator", HARBOUR_KEYS)) {
         window.dropFiles("display.primary", files = listOf(file))
         window.settle()

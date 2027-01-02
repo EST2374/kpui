@@ -168,6 +168,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             val model = CalculatorModel(Kpui.settings("calculator"))
             val skins = calculatorSkins(Kpui.settings("calculator"), skinFolder("calculator"))
             skins.followFile(args)
+            skins.saveShared()
             window(title = "Calculator", width = 400, height = 720) { CalculatorView(model, skins = skins) }.whenClosed {
                 skins.release()
                 model.release()
@@ -226,6 +227,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             }
             val skins = dev.kpui.examples.apps.notes.notesSkins(Kpui.settings("notes"), skinFolder("notes"))
             skins.followFile(args)
+            skins.saveShared()
             window(title = "Notes", width = 420, height = 780) { NotesView(model, sync = sync, skins = skins) }.also { model.start() }.whenClosed {
                 skins.release()
                 // The note being written is saved by it, and is on the disk before the program ends.
@@ -371,6 +373,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             )
             val skins = dev.kpui.examples.apps.launcher.launcherSkins(Kpui.settings("launcher"), skinFolder("launcher"))
             skins.followFile(args)
+            skins.saveShared()
             window(title = "Launcher", width = 400, height = 820) { LauncherView(model, skins = skins) }.also { model.startClock() }.whenClosed {
                 model.release()
                 skins.release()
@@ -477,6 +480,7 @@ internal fun ApplicationScope.openApp(app: String?, args: Array<String>, instanc
             model = dev.kpui.examples.apps.phone.PhoneModel(MadeUpPhone, line = line, callLog = log, dates = dates, settings = Kpui.settings("phone"))
             val skins = dev.kpui.examples.apps.phone.phoneSkins(Kpui.settings("phone"), skinFolder("phone"))
             skins.followFile(args)
+            skins.saveShared()
             window(title = "Phone", width = 420, height = 820) {
                 dev.kpui.examples.apps.phone.PhoneWithCalls(dev.kpui.examples.apps.phone.PhoneView(model, skins = skins), line)
             }.also { model.resume() }.whenClosed { skins.release() }
@@ -603,6 +607,11 @@ internal object MadeUpPhone : PlatformAsker {
 /** Where the skins of [app] that have pictures are kept, beside its settings. */
 private fun skinFolder(app: String) =
     dev.kpui.examples.apps.skins.SkinFolder(dev.kpui.examples.platform.JavaFolder(File(DesktopStorage.configFolder("kpui-examples"), "skins/$app")))
+
+/** A computer has no app to hand a skin to that was made here, so it is saved where the user says. */
+private fun SkinHost.saveShared() {
+    hand = { _, file -> saveFile(java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow, file) }
+}
 
 /** `--skin=my-skin.json` shows a designer's skin, a manifest or a ZIP file, and follows it as it is saved (docs/SKINS.md). */
 private fun SkinHost.followFile(args: Array<String>) {

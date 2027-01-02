@@ -141,6 +141,9 @@ class SkinScreen internal constructor(
 ) {
     /** What stands where [slot] has its place at times. */
     internal fun insteadOf(slot: Slot): List<Slot> = slots.filter { (it as? ActionSlot)?.insteadOf == slot.id }
+
+    /** Whether an arrangement for this [size] has to have [slot]. Above an open keyboard that is only what is typed with. */
+    internal fun needs(slot: Slot, size: SizeRule?): Boolean = if (size == SizeRule.Low) slot in typed else slot.isRequired && slot !in optional
 }
 
 /**

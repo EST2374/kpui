@@ -11,12 +11,6 @@ internal object SkinJson {
     /** As many brackets as may be open at once. The library reads an array in an array by calling itself, so a file could use up the stack. */
     const val MAX_DEPTH = 32
 
-    private val pretty = Json {
-        prettyPrint = true
-        @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-        prettyPrintIndent = "  "
-    }
-
     /** Reads one value from [text]; throws [IllegalArgumentException] for anything else. */
     fun parse(text: String): Any? {
         require(depth(text) <= MAX_DEPTH) { "no more than $MAX_DEPTH levels are allowed" }
@@ -28,8 +22,33 @@ internal object SkinJson {
         return plain(element)
     }
 
-    /** Writes [value] so that a person can go on with it. */
-    fun write(value: Any?): String = pretty.encodeToString(JsonElement.serializer(), element(value)) + "\n"
+    /** Writes [value] so that a person can go on with it: what fits into one line is one, as a row of keys does. */
+    fun write(value: Any?): String = buildString { line(element(value), 0); append('\n') }
+
+    private fun StringBuilder.line(element: JsonElement, indent: Int, before: Int = 0) {
+        val short = flat(element)
+        if (indent + before + short.length <= MAX_LINE) {
+            append(short)
+            return
+        }
+        fun <T> all(parts: Collection<T>, write: (T) -> Unit) = parts.forEachIndexed { i, part ->
+            append(if (i == 0) "\n" else ",\n"); repeat(indent + 2) { append(' ') }
+            write(part)
+        }
+        when (element) {
+            is JsonObject -> { append('{'); all(element.entries) { (key, value) -> val name = "${JsonPrimitive(key)}: "; append(name); line(value, indent + 2, name.length) } }
+            is JsonArray -> { append('['); all(element) { line(it, indent + 2) } }
+            is JsonPrimitive -> { append(short); return }
+        }
+        append('\n'); repeat(indent) { append(' ') }
+        append(if (element is JsonObject) '}' else ']')
+    }
+
+    private fun flat(element: JsonElement): String = when (element) {
+        is JsonObject -> if (element.isEmpty()) "{}" else element.entries.joinToString(", ", "{ ", " }") { (key, value) -> "${JsonPrimitive(key)}: ${flat(value)}" }
+        is JsonArray -> element.joinToString(", ", "[", "]", transform = ::flat)
+        is JsonPrimitive -> element.toString()
+    }
 
     /** Several [manifests] as one list, without the spaces and line ends that they were written with. */
     fun pack(manifests: List<String>): String = JsonArray(manifests.map(Json::parseToJsonElement)).toString()
@@ -91,6 +110,7 @@ internal object SkinJson {
         return "in line ${before.count { it == '\n' } + 1} at character ${before.length - before.lastIndexOf('\n')}: ${what.substring(offset.range.last + 1).trimStart(':', ' ')}"
     }
 
+    private const val MAX_LINE = 110
     private val OFFSET = Regex("at offset (\\d+)")
     private val NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
 }

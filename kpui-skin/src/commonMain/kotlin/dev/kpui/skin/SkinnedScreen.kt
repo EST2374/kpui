@@ -203,17 +203,20 @@ internal fun WornSkin.behind(screen: SkinScreen, wallpaper: Color?): WornSkin {
 }
 
 /** A picture of [screen] in [skin], [scale] times as large: its boxes, keys and signs, without anything to click. */
-fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, block: Div.() -> Unit = {}): Div = themed(skin.theme) {
+fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, block: Div.() -> Unit = {}): Div = skinPicture(screen, skin, scale, null, null, block)
+
+/** The same of the arrangement for a window of this [size], in which [parts] adds something to each part. */
+internal fun ParentElement.skinPicture(screen: SkinScreen, skin: WornSkin, scale: Float, size: SizeRule?, parts: (Div.(slot: Slot) -> Unit)?, block: Div.() -> Unit = {}): Div = themed(skin.theme) {
     col(); bg(skin.theme.palette.window); overflowHidden()
     fontFamily(skin.theme.metrics.fontFamily ?: SkinFont.Sans.family)
-    skin.skin.arrangement(screen.id, null)?.let { arrangement ->
+    skin.skin.arrangement(screen.id, size)?.let { arrangement ->
         val worn = skin.within(arrangement).behind(screen, null)
         val fill = screen.behind?.let { worn.look(it).fill }
         if (screen.behind != null) skin.skin.contract.wallpaper?.let { bg(it) }
         provide(CurrentSkin, worn) {
             col(); flex1(); minH(0.px); minW(0.px)
             screen.behind?.let { bg(worn.look(it)) }
-            SkinDrawing(screen, worn, size = null, bound = null, scale, page = screen.behind?.let { fill.over(WALLPAPER) }).run { screen(arrangement.root) }
+            SkinDrawing(screen, worn, size, bound = null, scale, page = screen.behind?.let { fill.over(WALLPAPER) }, parts = parts).run { screen(arrangement.root) }
         }
     }
     block()
@@ -226,6 +229,8 @@ private class SkinDrawing(
     /** The colour that the user gave this screen or that it lies on, see [skinned]. */
     val page: Color? = null,
     val room: Size? = null,
+    /** What a picture has on each of its parts besides. */
+    val parts: (Div.(slot: Slot) -> Unit)? = null,
 ) {
     /** What is around a part. */
     private class Around(
@@ -442,6 +447,7 @@ private class SkinDrawing(
                 }
             }
         }
+        parts?.invoke(this, slot)
         if (binding != null && binding.isEnabled?.invoke() == false) { opacity(DISABLED); enabled(false); return@div }
         binding?.action?.let { action -> onClick { action() } }
         binding?.touch?.let { touch ->

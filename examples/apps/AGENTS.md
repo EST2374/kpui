@@ -106,6 +106,8 @@ The root `AGENTS.md` applies; besides it:
   numbers, so ask `LauncherView` for its boxes (`homeBox` and its like) and do not count heights by hand: a
   skin may have the dock at the side. Hosts take the colour of the status bar's signs from the view (`darkSigns`),
   not from the model.
+  Users make skins in the app (`SkinWorkshop`), on a picture of it with examples: a new area needs a `preview` or a
+  `sample`, or there is nothing there to take hold of (`SkinWorkshopTest`).
 - **Launcher on a real device.** The launcher may be someone's home screen: install with
   `adb install -r` only, never `pm clear` the package (its prefs hold the dock), and never
   switch the home app away without switching it back.
