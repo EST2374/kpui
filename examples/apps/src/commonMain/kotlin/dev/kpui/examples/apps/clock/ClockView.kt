@@ -18,7 +18,10 @@ import dev.kpui.examples.apps.heldSideways
 import dev.kpui.examples.apps.moving
 import dev.kpui.examples.apps.whatsNew
 import dev.kpui.examples.apps.kpuiThemes
-import java.util.TimeZone
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.name
+import dev.kpui.examples.platform.wall
+import dev.kpui.examples.platform.zoneNamed
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -395,7 +398,7 @@ class ClockView(
         fun Div.here() {
             col(); itemsCenter(); pt(8.px); pb(20.px); flexNone()
             text(model.timeText(model.hourOf(now), model.minuteOf(now))) { size(64.px); weight(FontWeight.Thin) }
-            text(dayText(now, zone) + " · " + ClockModel.cityName(zone.id)) { size(14.px); color(palette.textMuted) }
+            text(dayText(now, zone) + " · " + ClockModel.cityName(zone.name)) { size(14.px); color(palette.textMuted) }
         }
         val cities = model.cities
         if (cities.isEmpty()) {
@@ -411,7 +414,7 @@ class ClockView(
 
     private fun Div.cityRow(id: String) {
         val palette = theme.palette
-        val zone = TimeZone.getTimeZone(id)
+        val zone = zoneNamed(id)
         val now = model.now
         val local = model.time.zone
         val shift = (zone.getOffset(now) - local.getOffset(now)) / 60_000
@@ -439,7 +442,7 @@ class ClockView(
         }
     }
 
-    private fun dayNumberIn(millis: Long, zone: TimeZone): Long = (millis + zone.getOffset(millis)).floorDiv(86_400_000L)
+    private fun dayNumberIn(millis: Long, zone: Zone): Long = zone.wall(millis).floorDiv(86_400_000L)
 
     private fun offsetText(minutes: Int): String {
         if (minutes == 0) return "same time"
@@ -450,12 +453,12 @@ class ClockView(
     }
 
     // "Saturday, 5 December"
-    private fun dayText(millis: Long, zone: TimeZone): String {
-        val calendar = java.util.Calendar.getInstance(zone)
-        calendar.timeInMillis = millis
-        val weekday = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[Alarm.weekdayOf(calendar)]
-        val month = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[calendar.get(java.util.Calendar.MONTH)]
-        return "$weekday, ${calendar.get(java.util.Calendar.DAY_OF_MONTH)} $month"
+    private fun dayText(millis: Long, zone: Zone): String {
+        val day = dayNumberIn(millis, zone)
+        val date = CalendarDate.ofEpochDay(day)
+        val weekday = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[Alarm.weekdayOf(day)]
+        val month = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[date.month - 1]
+        return "$weekday, ${date.day} $month"
     }
 
     private fun Div.addCity() = underTop(height = HEADER.px, bar = { cityBar() }) { room -> cityList(room) }
@@ -491,7 +494,7 @@ class ClockView(
                     text(ClockModel.cityName(id)) { size(16.px); ellipsis() }
                     text(id.substringBefore('/')) { size(12.px); color(palette.textMuted) }
                 }
-                val zone = TimeZone.getTimeZone(id)
+                val zone = zoneNamed(id)
                 val minutes = ((model.now + zone.getOffset(model.now)).mod(86_400_000L) / 60_000L).toInt()
                 text(model.timeText(minutes / 60, minutes % 60)) { size(15.px); color(palette.textMuted) }
             }
