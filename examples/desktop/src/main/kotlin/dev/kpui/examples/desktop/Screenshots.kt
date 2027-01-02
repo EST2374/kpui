@@ -1841,7 +1841,7 @@ private fun appShots(shot: Shot) {
         val bins = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Waste collection\r\nBEGIN:VEVENT\r\nUID:1\r\nSUMMARY:Paper\r\n" +
             "DTSTART;VALUE=DATE:20261203\r\nRRULE:FREQ=WEEKLY;INTERVAL=2\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
         val web = dev.kpui.examples.apps.calendar.SubscribedCalendars(
-            java.io.File(folder, dev.kpui.examples.apps.calendar.SubscribedCalendars.FOLDER),
+            dev.kpui.examples.platform.JavaFolder(java.io.File(folder, dev.kpui.examples.apps.calendar.SubscribedCalendars.FOLDER)),
             { _, _ -> dev.kpui.examples.apps.calendar.FetchedCalendar(bins.encodeToByteArray()) }, { java.util.TimeZone.getTimeZone("UTC") }, time::now,
         )
         kotlinx.coroutines.runBlocking {

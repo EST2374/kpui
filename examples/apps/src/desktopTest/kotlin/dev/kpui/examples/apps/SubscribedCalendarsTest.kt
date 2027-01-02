@@ -17,10 +17,12 @@ import dev.kpui.examples.apps.calendar.UrlCalendarFetch
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.SetClockTime
+import dev.kpui.examples.platform.JavaFolder
 import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.URI
 import java.nio.file.Files
 import java.util.TimeZone
 import kotlin.test.AfterTest
@@ -59,7 +61,7 @@ class SubscribedCalendarsTest {
         folder.deleteRecursively()
     }
 
-    private fun open(fetch: CalendarFetch = this.fetch) = SubscribedCalendars(folder, fetch, { zone }, { now }, Dispatchers.Unconfined)
+    private fun open(fetch: CalendarFetch = this.fetch) = SubscribedCalendars(JavaFolder(folder), fetch, { zone }, { now }, Dispatchers.Unconfined)
 
     private fun lesson(title: String, hour: String, uid: String = title) =
         "BEGIN:VEVENT\r\nUID:$uid\r\nSUMMARY:$title\r\nDTSTART;TZID=Europe/Vienna:20261201T${hour}0000\r\nDURATION:PT50M\r\n" +
@@ -173,6 +175,45 @@ class SubscribedCalendarsTest {
         source.subscribe("https://example.org/a.ics")
         source.subscribe("http://old.example.org/a.ics")
         assertEquals(2, source.calendars().size)
+    }
+
+    // How an address was read while the JVM alone read them, with Java's own reader.
+    private fun javasAddressOf(text: String): String? {
+        val given = text.trim()
+        val whole = when {
+            given.startsWith("webcals://", ignoreCase = true) -> "https://" + given.substring(10)
+            given.startsWith("webcal://", ignoreCase = true) -> "https://" + given.substring(9)
+            given.startsWith("https://", ignoreCase = true) -> "https://" + given.substring(8)
+            given.startsWith("http://", ignoreCase = true) -> "http://" + given.substring(7)
+            "://" !in given -> "https://$given"
+            else -> given
+        }
+        val uri = runCatching { URI(whole) }.getOrNull() ?: return null
+        val host = uri.host ?: return null
+        if (uri.scheme != "https" && uri.scheme != "http" || '.' !in host && host != "localhost") return null
+        return whole
+    }
+
+    @Test
+    fun anAddressIsReadAsJavasReaderReadsIt() {
+        val starts = listOf("https://", "http://", "webcal://", "WEBCALS://", "HtTpS://", "", "ftp://", "file://", "javascript://", "https:/", "https:")
+        val servers = listOf(
+            "example.org", "Example.ORG", "www.example.org", "example.org.", "localhost", "192.168.1.20", "1.2.3", "1.2.3.4.5", "256.1.1.1",
+            "1.2.3.4.", "example.123", "example.1a", "exa_mple.org", "-example.org", "example-.org", "ex--ample.org", "example..org", ".example.org",
+            "münchen.example", "", "a", "example.org:8080", "example.org:", "example.org:port", "reader@example.org", "reader:key@example.org",
+            "a@b@example.org", "reader@", "example.org@", "bank.at@example.org", "exa mple.org", "example.org%20",
+        )
+        val rests = listOf(
+            "", "/", "/a.ics", "/a b.ics", "/a%20b.ics", "/100%", "/%zz", "/%4", "/a?class=4b&week=1", "/a#top", "/a#b#c", "?x", "#x", "/käse.ics",
+            "/a\"b", "/a<b>", "/a[1]", "/a{1}", "/a|b", "/a\\b", "/a^b", "/a`b", "/(1)~a!$&'*+,;=:@.ics", "/a\u00a0b", "/a\u2028b", "/a\tb", "/a\u0085b",
+            "/\uD83D\uDE00.ics", "/a@b", "//a", "/a?b?c",
+        )
+        for (start in starts) for (server in servers) for (rest in rests) {
+            val given = start + server + rest
+            val address = javasAddressOf(given)
+            assertEquals(address, SubscribedCalendars.addressOf(given), given)
+            if (address != null) assertEquals(URI(address).host.removePrefix("www."), SubscribedCalendars.host(address), given)
+        }
     }
 
     @Test

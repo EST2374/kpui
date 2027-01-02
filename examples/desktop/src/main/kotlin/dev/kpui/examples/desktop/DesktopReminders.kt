@@ -19,6 +19,7 @@ import dev.kpui.examples.apps.calendar.RemindLater
 import dev.kpui.examples.apps.calendar.StoredBirthdays
 import dev.kpui.examples.apps.calendar.StoredCalendars
 import dev.kpui.examples.apps.calendar.SubscribedCalendars
+import dev.kpui.examples.apps.calendar.UrlCalendarFetch
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.clock.LinkedAlarm
 import dev.kpui.examples.platform.JavaFolder
@@ -50,7 +51,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class DesktopCalendars(val folder: File, val backend: Backend) {
     val stored = StoredCalendars(JavaFolder(folder), starting = CalendarSync.first, account = { CalendarSync.place(backend, "This computer") })
 
-    val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER))
+    val web = SubscribedCalendars(JavaFolder(File(folder, SubscribedCalendars.FOLDER)), UrlCalendarFetch())
 
     /** The birthdays; `null` for a user without contacts on this computer. */
     val birthdays = File(folder.absoluteFile.parentFile, "contacts").takeIf(File::isDirectory)

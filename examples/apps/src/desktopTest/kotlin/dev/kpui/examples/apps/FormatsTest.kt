@@ -280,7 +280,7 @@ class FormatsTest {
         assertTrue(events.getValue("Holiday 5").allDay)
         assertNotNull(events.getValue("Buy milk 0").task)
 
-        val web = SubscribedCalendars(File(folder, SubscribedCalendars.FOLDER), { _, _ -> FetchedCalendar(null, null) }, { vienna }, { morning }, Dispatchers.Unconfined)
+        val web = SubscribedCalendars(JavaFolder(File(folder, SubscribedCalendars.FOLDER)), { _, _ -> FetchedCalendar(null, null) }, { vienna }, { morning }, Dispatchers.Unconfined)
         val lessons = web.calendars().single()
         assertEquals("Lena's lessons" to 0xB3475E, lessons.name to lessons.color)
         assertEquals(listOf("Maths", "Maths"), web.events(day, day + 7).map { it.title })

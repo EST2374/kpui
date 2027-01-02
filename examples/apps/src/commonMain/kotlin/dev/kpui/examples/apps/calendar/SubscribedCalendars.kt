@@ -2,16 +2,20 @@ package dev.kpui.examples.apps.calendar
 
 import dev.kpui.Subscription
 import dev.kpui.examples.apps.sync.FolderStore
-import java.io.File
-import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URI
-import java.security.MessageDigest
-import java.util.TimeZone
+import dev.kpui.examples.platform.Folder
+import dev.kpui.examples.platform.HttpAnswer
+import dev.kpui.examples.platform.IOException
+import dev.kpui.examples.platform.Zone
+import dev.kpui.examples.platform.httpGet
+import dev.kpui.examples.platform.name
+import dev.kpui.examples.platform.readText
+import dev.kpui.examples.platform.sha256
+import dev.kpui.examples.platform.systemClock
+import dev.kpui.examples.platform.systemZone
+import dev.kpui.examples.platform.waitingDispatcher
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -25,58 +29,33 @@ fun interface CalendarFetch {
     suspend fun get(address: String, mark: String?): FetchedCalendar
 }
 
-/** [CalendarFetch] with the JDK's own client, which Android has as well. */
-class UrlCalendarFetch : CalendarFetch {
-    override suspend fun get(address: String, mark: String?): FetchedCalendar = withContext(Dispatchers.IO) {
-        var url = URI(address).toURL()
-        repeat(MOST_HOPS) {
-            val connection = url.openConnection() as? HttpURLConnection ?: throw IOException("not a web address")
-            try {
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 30_000
-                connection.instanceFollowRedirects = false
-                connection.setRequestProperty("User-Agent", "kpui-calendar/1")
-                connection.setRequestProperty("Accept", "text/calendar, */*;q=0.5")
-                if (mark != null) connection.setRequestProperty("If-None-Match", mark)
-                val status = connection.responseCode
-                if (status in 300..399 && status != HttpURLConnection.HTTP_NOT_MODIFIED) {
-                    val location = connection.getHeaderField("Location") ?: throw IOException("sent on to nowhere")
-                    val to = try {
-                        url.toURI().resolve(location).toURL()
-                    } catch (e: IllegalArgumentException) {
-                        throw IOException("sent on to nowhere", e)
-                    }
-                    // Never from a protected address to one that anybody on the way can read.
-                    if (url.protocol == "https" && to.protocol != "https") throw IOException("sent on to an unprotected address")
-                    url = to
-                    return@repeat
-                }
-                if (status == HttpURLConnection.HTTP_NOT_MODIFIED) return@withContext FetchedCalendar(null, mark)
-                if (status !in 200..299) throw IOException("the server answered $status")
-                return@withContext FetchedCalendar(connection.inputStream.use { it.readCalendar() }, connection.getHeaderField("ETag"))
-            } finally {
-                connection.disconnect()
-            }
-        }
-        throw IOException("sent on too often")
-    }
-
-    private companion object {
-        const val MOST_HOPS = 5
+/**
+ * [CalendarFetch] the way every system asks a server ([httpGet]): only at a protected address, and a
+ * server sends on only to another such. A program without a JVM fetches with it; the JVM's desktop
+ * and Android keep their own (`UrlCalendarFetch`). [ask] is the request itself, which the tests
+ * answer in a server's place.
+ */
+class WebCalendarFetch(
+    private val ask: suspend (address: String, headers: Map<String, String>) -> HttpAnswer = { address, headers ->
+        httpGet(address, CALENDAR_AGENT, headers, 30.seconds, CalendarFile.MOST_BYTES)
+    },
+) : CalendarFetch {
+    override suspend fun get(address: String, mark: String?): FetchedCalendar {
+        // Said here and not by the request, whose words would name the address: it may be the key to a private calendar.
+        if (!address.startsWith("https://")) throw IOException("not a protected address")
+        val headers = LinkedHashMap<String, String>()
+        headers["Accept"] = "text/calendar, */*;q=0.5"
+        if (mark != null) headers["If-None-Match"] = mark
+        val answer = ask(address, headers)
+        if (answer.status == 304) return FetchedCalendar(null, mark)
+        if (answer.status !in 200..299) throw IOException("the server answered ${answer.status}")
+        if (answer.body.size > CalendarFile.MOST_BYTES) throw IOException("too large for a calendar")
+        return FetchedCalendar(answer.body, answer.headers["etag"])
     }
 }
 
-/** Reads a calendar file, but no more than one may have ([CalendarFile.MOST_BYTES]). */
-fun InputStream.readCalendar(): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(64 * 1024)
-    while (true) {
-        val count = read(buffer)
-        if (count < 0) return out.toByteArray()
-        out.write(buffer, 0, count)
-        if (out.size() > CalendarFile.MOST_BYTES) throw IOException("too large for a calendar")
-    }
-}
+// Who asks, as the JVM's fetch says it too.
+private const val CALENDAR_AGENT = "kpui-calendar/1"
 
 /**
  * Calendars that others publish at an address on the web (APPS-ROADMAP.md, W12): a school's
@@ -87,13 +66,16 @@ fun InputStream.readCalendar(): ByteArray {
  *
  * An address may itself be the key to a private calendar (Google's "secret address" is), so it
  * never appears in a message, only its server does. The calls are the UI thread's.
+ *
+ * The folder is the same on every system, so the JVM's desktop app and the program without one
+ * show the same calendars of it.
  */
 class SubscribedCalendars(
-    private val folder: File,
-    private val fetch: CalendarFetch = UrlCalendarFetch(),
-    private val zone: () -> TimeZone = TimeZone::getDefault,
-    private val now: () -> Long = System::currentTimeMillis,
-    private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val folder: Folder,
+    private val fetch: CalendarFetch = WebCalendarFetch(),
+    private val zone: () -> Zone = ::systemZone,
+    private val now: () -> Long = systemClock::now,
+    private val io: CoroutineDispatcher = waitingDispatcher,
 ) : CalendarSubscriptions {
     private data class Kept(
         val key: String,
@@ -121,24 +103,24 @@ class SubscribedCalendars(
     private var listeners = emptyList<() -> Unit>()
 
     /** Whether there is any, without reading them. */
-    override val any: Boolean get() = if (read) kept.isNotEmpty() else folder.list()?.any { !it.startsWith(".") } == true
+    override val any: Boolean get() = if (read) kept.isNotEmpty() else folder.list()?.any { !it.name.startsWith(".") } == true
 
     private suspend fun load() = reading.withLock {
         val zone = zone()
-        if (read && zone.id == readZone) return@withLock
+        if (read && zone.name == readZone) return@withLock
         val before = kept
         val found = withContext(io) {
             if (read) {
                 // On a journey: the same events by another clock.
                 before.values.map { it.copy(items = items(it.text, zone).orEmpty()) }
             } else {
-                folder.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.sortedBy { it.name }.mapNotNull { dir ->
+                folder.list().orEmpty().filter { it.isFolder && !it.name.startsWith(".") }.map { it.name }.sorted().mapNotNull { dir ->
                     try {
-                        val text = File(dir, FILE).readText()
-                        val address = File(dir, ADDRESS).readText().trim()
+                        val text = folder.readText("$dir/$FILE")
+                        val address = folder.readText("$dir/$ADDRESS").trim()
                         Kept(
-                            dir.name, address, line(dir, NAME) ?: host(address), FolderStore.color(line(dir, COLOR)) ?: StoredCalendars.colorFor(dir.name),
-                            line(dir, MARK), File(dir, FILE).lastModified(), text, items(text, zone).orEmpty(), leads = leads(dir),
+                            dir, address, line(dir, NAME) ?: host(address), FolderStore.color(line(dir, COLOR)) ?: StoredCalendars.colorFor(dir),
+                            line(dir, MARK), folder.entry("$dir/$FILE")?.modified ?: 0L, text, items(text, zone).orEmpty(), leads = leads(dir),
                         )
                     } catch (e: IOException) {
                         // Half made when the app went away: it is not there.
@@ -148,19 +130,30 @@ class SubscribedCalendars(
             }
         }
         kept = found.associateBy { it.key }
-        readZone = zone.id
+        readZone = zone.name
         read = true
     }
 
-    private fun line(dir: File, name: String): String? = File(dir, name).takeIf(File::isFile)?.readText()?.trim()?.ifEmpty { null }
+    // What the file [name] of the calendar [dir] says, for one that is there and says something.
+    private fun line(dir: String, name: String): String? =
+        if (folder.entry("$dir/$name")?.isFolder == false) folder.readText("$dir/$name").trim().ifEmpty { null } else null
 
     // A line for the events with a time and one for whole days, each empty where nothing reminds.
-    private fun leads(dir: File): CalendarLeads {
-        val lines = File(dir, LEADS).takeIf(File::isFile)?.readLines().orEmpty()
+    private fun leads(dir: String): CalendarLeads {
+        val lines = if (folder.entry("$dir/$LEADS")?.isFolder == false) folder.readText("$dir/$LEADS").lines() else emptyList()
         return CalendarLeads(lines.getOrNull(0)?.trim()?.toIntOrNull(), lines.getOrNull(1)?.trim()?.toIntOrNull())
     }
 
-    private fun items(text: String, zone: TimeZone): Map<String, IcalItem>? = CalendarFile.items(text, zone)?.associateBy { hash(it.uid.orEmpty()) }
+    private fun items(text: String, zone: Zone): Map<String, IcalItem>? = CalendarFile.items(text, zone)?.associateBy { hash(it.uid.orEmpty()) }
+
+    private fun write(path: String, text: String) = folder.write(path, text.encodeToByteArray())
+
+    // The calendar's folder with the files in it. No deeper: nothing here puts a folder into it, and a
+    // link somebody laid there is taken away itself, not what it leads to.
+    private fun remove(key: String) {
+        for (entry in folder.list(key).orEmpty()) folder.delete("$key/${entry.name}")
+        folder.delete(key)
+    }
 
     // -----------------------------------------------------------------------------------------
     // Subscribing
@@ -197,14 +190,12 @@ class SubscribedCalendars(
         val made = Kept(key, url, name, color, answer.mark, now(), text, items)
         withContext(io) {
             try {
-                val dir = File(folder, key)
-                if (!dir.isDirectory && !dir.mkdirs()) throw IOException("${dir.name} cannot be made")
-                File(dir, ADDRESS).writeText(url)
-                File(dir, NAME).writeText(name)
-                File(dir, COLOR).writeText(FolderStore.hex(color))
+                write("$key/$ADDRESS", url)
+                write("$key/$NAME", name)
+                write("$key/$COLOR", FolderStore.hex(color))
                 write(made)
             } catch (e: IOException) {
-                File(folder, key).deleteRecursively()
+                remove(key)
                 throw IOException("The calendar could not be saved.", e)
             }
         }
@@ -213,19 +204,11 @@ class SubscribedCalendars(
         return key
     }
 
-    // Written beside it and renamed, so that a crash leaves the old one whole.
+    // The folder writes it beside its place and moves it there, so that a crash leaves the old one whole.
+    // The file's own time is when it was fetched.
     private fun write(calendar: Kept) {
-        val dir = File(folder, calendar.key)
-        val temp = File(dir, ".$FILE.tmp")
-        temp.writeText(calendar.text)
-        val file = File(dir, FILE)
-        if (!temp.renameTo(file)) {
-            // Windows renames onto no file that is there.
-            file.delete()
-            if (!temp.renameTo(file)) throw IOException("${file.name} cannot be written")
-        }
-        file.setLastModified(calendar.at)
-        if (calendar.mark == null) File(dir, MARK).delete() else File(dir, MARK).writeText(calendar.mark)
+        folder.write("${calendar.key}/$FILE", calendar.text.encodeToByteArray(), calendar.at)
+        if (calendar.mark == null) folder.delete("${calendar.key}/$MARK") else write("${calendar.key}/$MARK", calendar.mark)
     }
 
     /** Whether any of them reminds of its events. */
@@ -240,7 +223,7 @@ class SubscribedCalendars(
         if (old.leads == leads) return true
         val written = withContext(io) {
             try {
-                File(folder, "$id/$LEADS").writeText("${leads.timed ?: ""}\n${leads.wholeDays ?: ""}\n")
+                write("$id/$LEADS", "${leads.timed ?: ""}\n${leads.wholeDays ?: ""}\n")
                 true
             } catch (e: IOException) {
                 false
@@ -274,7 +257,7 @@ class SubscribedCalendars(
         }
         val named = kept[was.key] ?: run {
             // Unsubscribed meanwhile.
-            withContext(io) { File(folder, was.key).deleteRecursively() }
+            withContext(io) { remove(was.key) }
             return@withLock
         }
         kept = kept + (was.key to next.copy(name = named.name, color = named.color, leads = named.leads))
@@ -324,8 +307,8 @@ class SubscribedCalendars(
         val old = kept[id ?: return null] ?: return null
         return withContext(io) {
             try {
-                File(folder, "$id/$NAME").writeText(name)
-                File(folder, "$id/$COLOR").writeText(FolderStore.hex(color))
+                write("$id/$NAME", name)
+                write("$id/$COLOR", FolderStore.hex(color))
                 id
             } catch (e: IOException) {
                 null
@@ -341,7 +324,7 @@ class SubscribedCalendars(
         load()
         if (id !in kept) return false
         kept = kept - id
-        withContext(io) { File(folder, id).deleteRecursively() }
+        withContext(io) { remove(id) }
         changed()
         return true
     }
@@ -383,16 +366,55 @@ class SubscribedCalendars(
                 "://" !in given -> "https://$given"
                 else -> given
             }
-            val uri = runCatching { URI(whole) }.getOrNull() ?: return null
-            val host = uri.host ?: return null
-            if (uri.scheme != "https" && uri.scheme != "http" || '.' !in host && host != "localhost") return null
+            val host = server(whole) ?: return null
+            if ('.' !in host && host != "localhost") return null
             return whole
         }
 
         /** The server of an address, all of it that is ever shown. */
-        fun host(address: String): String = runCatching { URI(address).host }.getOrNull()?.removePrefix("www.") ?: "The server"
+        fun host(address: String): String = server(address)?.removePrefix("www.") ?: "The server"
 
+        /**
+         * The server's name in the web address [address], and `null` for what is none: another kind of
+         * address, one with a blank or another sign no address has, and a name no server has. It is as
+         * strict as Java's `URI`, which read the addresses before and still fetches them on the JVM.
+         */
+        private fun server(address: String): String? {
+            val rest = when {
+                address.startsWith("https://") -> address.substring(8)
+                address.startsWith("http://") -> address.substring(7)
+                else -> return null
+            }
+            for ((at, char) in rest.withIndex()) {
+                val fits = when {
+                    char == '%' -> rest.getOrNull(at + 1)?.isHex() == true && rest.getOrNull(at + 2)?.isHex() == true
+                    char.code < 0x80 -> char.isPlain() || char in "-._~:/?#@!$&'()*+,;="
+                    else -> !char.isISOControl() && !char.isWhitespace()
+                }
+                if (!fits) return null
+            }
+            // Only the first `#` begins what the page itself is to show; Java's reader takes no second one.
+            if (rest.count { it == '#' } > 1) return null
+            val authority = rest.substring(0, rest.indexOfAny(charArrayOf('/', '?', '#')).let { if (it < 0) rest.length else it })
+            // What stands before an `@` is a name for the server and no server; two of them are no address.
+            if (authority.count { it == '@' } > 1) return null
+            val server = authority.substringAfter('@')
+            val name = server.substringBefore(':')
+            if (!server.substringAfter(':', "").all { it in '0'..'9' }) return null
+            val labels = name.removeSuffix(".").split('.')
+            if (labels.any { label -> label.isEmpty() || !label.all { it.isPlain() || it == '-' } || label.first() == '-' || label.last() == '-' }) return null
+            // The last part of a name begins with a letter, unless the whole is the four numbers of a machine.
+            val numbers = labels.size == 4 && !name.endsWith('.') && labels.all { label -> label.length <= 3 && label.all { it in '0'..'9' } && label.toInt() <= 255 }
+            if (!numbers && labels.size > 1 && labels.last().first() in '0'..'9') return null
+            return name
+        }
+
+        private fun Char.isPlain(): Boolean = this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9'
+
+        private fun Char.isHex(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
+
+        // The first twelve bytes of the SHA-256, which is what the folders made on the JVM are named by.
         private fun hash(text: String): String =
-            MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+            sha256(text.encodeToByteArray()).take(12).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
 }

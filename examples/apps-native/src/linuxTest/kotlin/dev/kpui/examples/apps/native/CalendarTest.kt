@@ -10,11 +10,14 @@ import dev.kpui.examples.apps.calendar.CalendarModel
 import dev.kpui.examples.apps.calendar.CalendarView
 import dev.kpui.examples.apps.calendar.EditScope
 import dev.kpui.examples.apps.calendar.EventDraft
+import dev.kpui.examples.apps.calendar.FetchedCalendar
+import dev.kpui.examples.apps.calendar.JoinedCalendars
 import dev.kpui.examples.apps.calendar.MemoryCalendars
 import dev.kpui.examples.apps.calendar.Repeat
 import dev.kpui.examples.apps.calendar.RepeatUnit
 import dev.kpui.examples.apps.calendar.StoredBirthdays
 import dev.kpui.examples.apps.calendar.StoredCalendars
+import dev.kpui.examples.apps.calendar.SubscribedCalendars
 import dev.kpui.examples.apps.calendar.WallTime
 import dev.kpui.examples.apps.calendar.calendarThemes
 import dev.kpui.examples.apps.clock.SetClockTime
@@ -38,8 +41,8 @@ import kotlinx.coroutines.runBlocking
 import platform.posix.mkdir
 
 /**
- * The calendar as a program for Linux has it: its views drawn without Skia, its calendars and the
- * contacts' cards in files without Java, by the time zones the system has.
+ * The calendar as a program for Linux has it: its views drawn without Skia, its calendars, those
+ * from the web and the contacts' cards in files without Java, by the time zones the system has.
  */
 class CalendarTest {
     private val place = "/tmp/kpui-calendar-${Random.nextLong().toULong()}"
@@ -140,6 +143,52 @@ class CalendarTest {
         val day = CalendarDate(2027, 3, 26).epochDay
         val shown = runBlocking { birthdays.events(day, day) }.single()
         assertTrue("Anna Berg" in shown.title && shown.allDay, shown.toString())
+    }
+
+    @Test
+    fun aCalendarFromTheWebIsKeptBesideTheUsersOwnAndShown() = kpuiTest {
+        val address = "https://school.example.org/4b.ics"
+        val timetable = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nX-WR-CALNAME:Class 4b\r\nBEGIN:VEVENT\r\nUID:maths\r\nSUMMARY:Mathematics\r\n" +
+            "DTSTART;TZID=Europe/Vienna:20270322T080000\r\nDURATION:PT50M\r\nRRULE:FREQ=WEEKLY;BYDAY=MO,WE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        val asked = ArrayList<String>()
+        // The server is the test's; what really asks one is libcurl, which examples/platform tests.
+        fun web() = SubscribedCalendars(
+            PosixFolder("$place/calendar/${SubscribedCalendars.FOLDER}"),
+            { asks, _ -> asked += asks; FetchedCalendar(timetable.encodeToByteArray(), "\"1\"") }, { vienna }, time::now, Dispatchers.Unconfined,
+        )
+        val web = web()
+        val model = CalendarModel(JoinedCalendars.withSubscriptions(stored(), web), asker, time, SettingsStore.inMemory(), hasOwn = { true }, subscriptions = web)
+        val host = HeadlessWindow(1000, 760, scale = 2f) { CalendarView(model, calendarThemes(ThemeMode.Light)) }
+        model.resume()
+        host.settle()
+        // A link to a timetable, pasted into the page that asks for one.
+        model.askSubscribe("webcal://school.example.org/4b.ics")
+        host.settle()
+        picture(host, "calendar-web-asking")
+        model.subscribe()
+        host.settle()
+        assertEquals(listOf(address), asked)
+        assertTrue(host.shows("Mathematics"))
+        picture(host, "calendar-web")
+
+        // In the folder the JVM's app keeps them in and under the key it gives, apart from the user's own.
+        val kept = "${SubscribedCalendars.FOLDER}/6c6c93427607b19f6436ea97"
+        assertEquals(address, calendars.readText("$kept/address"))
+        assertEquals(timetable, calendars.readText("$kept/calendar.ics"))
+        assertEquals(time.now() / 1000, calendars.entry("$kept/calendar.ics")!!.modified / 1000, "the file's time is when it was fetched")
+        assertEquals(listOf("Personal"), runBlocking { stored().calendars() }.map { it.name })
+
+        // Read anew, as at the next start: the lesson at eight, without a word to the server.
+        val again = web()
+        assertEquals(listOf("Class 4b"), runBlocking { again.calendars() }.map { it.name })
+        assertEquals(listOf(at(today, 8)), runBlocking { again.events(today, today) }.map { it.start })
+        assertEquals(1, asked.size)
+        assertTrue(runBlocking { again.deleteCalendar("6c6c93427607b19f6436ea97") })
+        assertEquals(emptyList(), calendars.list(SubscribedCalendars.FOLDER).orEmpty().map { it.name })
+
+        model.pause()
+        model.release()
+        host.dispose()
     }
 
     private fun picture(host: HeadlessWindow, name: String) {
