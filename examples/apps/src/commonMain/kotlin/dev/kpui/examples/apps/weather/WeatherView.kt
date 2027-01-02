@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.KpuiGreen
 import dev.kpui.examples.apps.drop
 import dev.kpui.examples.apps.forWindow
 import dev.kpui.examples.apps.loadingRows
+import dev.kpui.examples.apps.twoLines
 import dev.kpui.examples.apps.kpuiThemes
 import dev.kpui.examples.apps.pageColumn
 import dev.kpui.examples.apps.saidBar
@@ -613,11 +614,7 @@ class WeatherView(
             div {
                 row(); itemsCenter(); h(HEADER.px); px(12.px); gap(6.px); flexNone()
                 topHeading(back = { button("radar-back", AppIcons.Back, "Back") { model.back() } }) {
-                    div {
-                        col(); minW(0.px)
-                        text(RADAR_TITLE)
-                        model.radar?.place?.let { place -> text(place.name) { size(13.px); weight(FontWeight.Normal); color(theme.palette.textMuted); singleLine() } }
-                    }
+                    twoLines(RADAR_TITLE, model.radar?.place?.name)
                 }
             }
         }) { child(radar) }

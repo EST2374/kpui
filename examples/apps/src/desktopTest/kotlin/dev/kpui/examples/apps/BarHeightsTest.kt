@@ -18,6 +18,7 @@ import dev.kpui.examples.apps.files.SampleFiles
 import dev.kpui.examples.apps.gallery.GalleryModel
 import dev.kpui.examples.apps.gallery.GalleryView
 import dev.kpui.examples.apps.gallery.SampleMedia
+import dev.kpui.examples.apps.gallery.albumCount
 import dev.kpui.examples.apps.notes.NotesModel
 import dev.kpui.examples.apps.notes.NotesView
 import dev.kpui.examples.apps.phone.PhoneModel
@@ -91,14 +92,40 @@ class BarHeightsTest {
         override fun render(): Element = surface { col(); underTop(bar = { topBar(title, onBack = {}) }) { div { } } }
     }
 
-    // [title] beside the way [back] is as a [topBar] would have it, in a pill of 44 in a bar of 60.
-    private fun check(window: HeadlessWindow, title: String, back: String) {
-        val shown = window.find { it.text == title && it.isVisible }.minBy { it.bounds.y }.bounds
-        val wanted = open(Titled(title)).find { it.text == title }.single().bounds
+    private fun HeadlessWindow.line(words: String) = find { it.text == words && it.isVisible }.minBy { it.bounds.y }.bounds
+
+    // [title] beside the way [back], and the line [under] it if there is one, are as a [topBar] would
+    // have them, in a pill of 44 in a bar of 60.
+    private fun check(window: HeadlessWindow, title: String, back: String, under: String? = null) {
+        val shown = window.line(title)
+        val bar = open(if (under == null) Titled(title) else TwoLines(title, under))
+        val wanted = bar.line(title)
+        if (under != null) {
+            assertEquals(wanted.y, shown.y, 0.1f, "\"$title\" from the top")
+            assertEquals(bar.line(under).bottom, window.line(under).bottom, 0.1f, "\"$under\" from the foot")
+        }
         assertEquals(wanted.height, shown.height, 0.1f, "\"$title\" in its size")
         assertEquals(wanted.width, shown.width, 0.5f, "\"$title\" in its weight")
         val button = window.boundsOf(back)
         assertEquals(8f to 44f, button.y to button.height, "the way back beside \"$title\"")
+    }
+
+    /** A name with a line under it, as [topBar] writes the two. */
+    private class TwoLines(val title: String, val under: String) : View() {
+        override fun render(): Element = surface { col(); underTop(bar = { topBar(title, onBack = {}, subtitle = under) }) { div { } } }
+    }
+
+    @Test
+    fun aChatsNameStandsAsClearOfItsPillAsATitleWithASecondLine() {
+        for ((id, under) in listOf("1" to "Private", "2" to null)) {
+            val model = ChatModel()
+            val window = open(ChatView(model)) { model.select(id) }
+            val chat = model.chats.first { it.id == id }
+            val second = under ?: chat.names
+            val bar = open(TwoLines(chat.name, second))
+            assertEquals(bar.line(chat.name).y, window.line(chat.name).y, 0.1f, "\"${chat.name}\" from the top")
+            assertEquals(bar.line(second).bottom, window.line(second).bottom, 0.1f, "\"$second\" from the foot")
+        }
     }
 
     @Test
@@ -115,22 +142,24 @@ class BarHeightsTest {
         check(open(ClockView(clock)) { clock.newAlarm() }, "New alarm", "edit-cancel")
         val notes = NotesModel()
         check(open(NotesView(notes), notes::start) { notes.openTrash() }, "Trash", "trash-back")
-        fun weather(title: String, back: String, show: WeatherModel.() -> Unit) {
+        fun weather(title: String, back: String, under: String? = null, show: WeatherModel.() -> Unit) {
             val radar = RadarModel(SampleRadar { noon }, { noon }, worker = Dispatchers.Unconfined)
             val model = WeatherModel(SampleWeather { noon }, clock = { noon }, radar = radar)
-            check(open(WeatherView(model, animate = false), { model.add(SampleWeather.PLACES[1]) }) { model.show() }, title, back)
+            check(open(WeatherView(model, animate = false), { model.add(SampleWeather.PLACES[1]) }) { model.show() }, title, back, under)
         }
         weather("Places and settings", "places-back") { openPlaces() }
-        weather(RADAR_TITLE, "radar-back") { openRadar() }
-        fun photos(back: String, show: GalleryModel.() -> String) {
+        weather(RADAR_TITLE, "radar-back", under = SampleWeather.PLACES[1].name) { openRadar() }
+        fun photos(back: String, show: GalleryModel.() -> Pair<String, String?>) {
             val model = photos()
             var title = ""
-            val window = open(GalleryView(model), model::resume) { title = model.show() }
-            check(window, title, back)
+            var under: String? = null
+            val window = open(GalleryView(model), model::resume) { model.show().let { title = it.first; under = it.second } }
+            check(window, title, back, under)
         }
-        photos("trash-back") { openTrash(); "Trash" }
-        photos("selection-close") { select(media.first()); "1 selected" }
-        photos("album-back") { openAlbum(shownAlbums.first()); shownAlbums.first().name }
+        photos("trash-back") { openTrash(); "Trash" to "Empty" }
+        photos("selection-close") { select(media.first()); "1 selected" to null }
+        photos("album-back") { openAlbum(shownAlbums.first()); shownAlbums.first().let { it.name to albumCount(it) } }
+        photos("pick-close") { pickFor(createAlbum("Trip")!!); "Choose photos" to "For Trip" }
         val root = kotlin.io.path.createTempDirectory("kpui-files").toFile()
         try {
             SampleFiles.create(root, noon)

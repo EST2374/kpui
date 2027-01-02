@@ -125,7 +125,7 @@ exception; a new one needs a line here.
 
 - **Default app scale (`LOOK.md`):**
   - Screen title: `24.px`, `FontWeight.Medium` (no bold uppercase titles)
-  - Title of a page behind the first one: `20.px`, `FontWeight.Medium`, `17.px` with a second line under it in a `topBar`
+  - Title of a page behind the first one: `20.px`, `FontWeight.Medium`, `17.px` with a second line of `12.px` straight under it in a `topBar`, and so in a `topHeading` (`twoLines` in the apps' `Common.kt`) and in the chat's bar, which is built by hand: with more, the two lines touch the edge of their pill
   - Card / section title: `17–18.px`, `FontWeight.Medium`
   - Heading over a group of rows or cards: `groupHeading("Default apps")` (`Pieces.kt` in the apps), `13.px`, `FontWeight.Medium`, `palette.textMuted`, `24.px` from the page's edge, and a heading for a screen reader; `groupTitle` is its words alone, for a row with something at its end
   - Body text: `14–15.px`, `FontWeight.Normal`
