@@ -136,4 +136,21 @@ class ThreadingTest {
         waiter.join()
         assertTrue(took)
     }
+
+    @Test
+    fun readingASavedValueKeepsNoOtherThreadWaiting() {
+        val shown = Counter()
+        var waited = false
+        val entity = object : Entity() {
+            val text by saved("text", "", SettingsStore.inMemory(mapOf("text" to "kept")), encode = { it }, decode = { saved ->
+                // As a decoder that takes its time: a window draws on its own thread meanwhile.
+                val drawn = java.util.concurrent.CountDownLatch(1)
+                thread { Window(FakeHost(), CounterView(shown, shown)).draw(200f, 200f); drawn.countDown() }
+                waited = !drawn.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                saved
+            })
+        }
+        assertEquals("kept", entity.text)
+        assertTrue(!waited, "the other window was drawn while the value was decoded")
+    }
 }

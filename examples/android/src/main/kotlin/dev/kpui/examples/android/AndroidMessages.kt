@@ -32,6 +32,7 @@ import dev.kpui.examples.apps.messages.MmsNotice
 import dev.kpui.examples.apps.messages.MmsPdu
 import dev.kpui.examples.apps.messages.Person
 import dev.kpui.examples.apps.messages.Sim
+import dev.kpui.examples.apps.messages.conversationTime
 import dev.kpui.examples.apps.messages.mayMove
 import dev.kpui.examples.apps.messages.simFor
 import dev.kpui.examples.apps.messages.snippetOf
@@ -104,6 +105,8 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             while (c.moveToNext()) drafts[c.getLong(0)] = c.getString(1).orEmpty()
         }
 
+        val newest = newestMessages()
+        val restored = marks(RESTORED)
         val out = ArrayList<Conversation>()
         val projection = arrayOf("_id", "date", "recipient_ids", "snippet", "has_attachment", "message_count")
         resolver.query(THREADS, projection, null, null, "date DESC")?.use { c ->
@@ -114,15 +117,41 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
                 val who = c.getString(2).orEmpty().split(' ').mapNotNull { it.toLongOrNull()?.let(addresses::get) }
                     .filter { it.isNotEmpty() }
                     .map { person(it) }
+                val last = newest[id]
+                val snippetOfThread = c.getString(3).orEmpty()
+                val at = conversationTime(c.getLong(1), last?.at, snippetOfThread, restored[id])
+                // The thread's snippet is of the row written last, which after a restore, or with a
+                // draft, need not be the newest message. Where that message is here, it has the word.
+                val words = if (last != null && at == last.at) last.words else snippetOfThread
                 // An MMS's snippet is its subject, which most have none of: say what it carries.
-                val snippet = c.getString(3).orEmpty().replace('\n', ' ').ifBlank {
+                val snippet = words.replace('\n', ' ').ifBlank {
                     mmsSnippet(id) ?: if (c.getInt(4) != 0) "Attachment" else ""
                 }
                 val photo = if (who.size == 1) contactOf(who.first().number)?.photo else null
-                out += Conversation(id, who, snippet, c.getLong(1), unread[id] ?: 0, photo, drafts[id].orEmpty())
+                out += Conversation(id, who, snippet, at, unread[id] ?: 0, photo, drafts[id].orEmpty())
             }
         }
+        out.sortByDescending { it.at }
         out
+    }
+
+    // A conversation's newest message: when it came, and its text, or its subject for an MMS.
+    private class Newest(val at: Long, val words: String)
+
+    /**
+     * The newest message of every conversation, SMS or MMS, drafts left out. The provider picks
+     * them in one query, one row for each conversation, so the messages themselves are not read.
+     */
+    private fun newestMessages(): Map<Long, Newest> = try {
+        val out = HashMap<Long, Newest>()
+        resolver.query(NEWEST, arrayOf("thread_id", "normalized_date", "body", "sub"), null, null, null)?.use { c ->
+            while (c.moveToNext()) out[c.getLong(0)] = Newest(c.getLong(1), c.getString(2) ?: c.getString(3).orEmpty())
+        }
+        out
+    } catch (e: RuntimeException) {
+        // Makers change this provider. Without the answer the threads' own dates have to do.
+        Log.w("kpui-messages", "The phone does not say which messages are the newest", e)
+        emptyMap()
     }
 
     override suspend fun messages(id: Long): List<Message> = messagesBefore(id, Long.MAX_VALUE)
@@ -524,12 +553,15 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
     // -----------------------------------------------------------------------------------------
 
     override suspend fun archived(): Map<Long, Long> = withContext(Dispatchers.IO) {
-        settings.getStringSet(ARCHIVED, null).orEmpty().mapNotNull { entry ->
-            val thread = entry.substringBefore(':').toLongOrNull()
-            val at = entry.substringAfter(':', "").toLongOrNull()
-            if (thread == null || at == null) null else thread to at
-        }.toMap()
+        marks(ARCHIVED)
     }
+
+    // The times kept for conversations under [key], by their thread.
+    private fun marks(key: String): Map<Long, Long> = settings.getStringSet(key, null).orEmpty().mapNotNull { entry ->
+        val thread = entry.substringBefore(':').toLongOrNull()
+        val at = entry.substringAfter(':', "").toLongOrNull()
+        if (thread == null || at == null) null else thread to at
+    }.toMap()
 
     override suspend fun markArchived(thread: Long, at: Long?) {
         withContext(Dispatchers.IO) {
@@ -726,6 +758,7 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
         resolver.query(Telephony.Mms.CONTENT_URI, arrayOf("msg_box", "date", "m_id"), MMS_KEPT, null, null)?.use { c ->
             while (c.moveToNext()) known += mmsKey(c.getInt(0), c.getLong(1), c.getString(2))
         }
+        val before = threadDates()
         var stored = 0
         // SMS go in batches: one call to the provider for many rows.
         val batch = ArrayList<ContentValues>()
@@ -734,35 +767,56 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
             resolver.bulkInsert(Telephony.Sms.CONTENT_URI, batch.toTypedArray())
             batch.clear()
         }
-        read keep@{ message ->
-            when (message) {
-                is BackupMessage.Sms -> {
-                    if (!known.add(smsKey(message.type, message.date, message.body))) return@keep false
-                    batch += ContentValues().apply {
-                        put(Telephony.Sms.ADDRESS, message.address)
-                        put(Telephony.Sms.BODY, message.body)
-                        put(Telephony.Sms.DATE, message.date)
-                        if (message.dateSent > 0) put(Telephony.Sms.DATE_SENT, message.dateSent)
-                        put(Telephony.Sms.TYPE, message.type)
-                        put(Telephony.Sms.READ, if (message.read || message.outgoing) 1 else 0)
-                        put(Telephony.Sms.SEEN, 1)
-                        put(Telephony.Sms.STATUS, message.status)
-                    }
-                    if (batch.size >= RESTORE_BATCH) flush()
-                    stored++
-                    true
+        fun store(message: BackupMessage): Boolean = when (message) {
+            is BackupMessage.Sms -> if (!known.add(smsKey(message.type, message.date, message.body))) {
+                false
+            } else {
+                batch += ContentValues().apply {
+                    put(Telephony.Sms.ADDRESS, message.address)
+                    put(Telephony.Sms.BODY, message.body)
+                    put(Telephony.Sms.DATE, message.date)
+                    if (message.dateSent > 0) put(Telephony.Sms.DATE_SENT, message.dateSent)
+                    put(Telephony.Sms.TYPE, message.type)
+                    put(Telephony.Sms.READ, if (message.read || message.outgoing) 1 else 0)
+                    put(Telephony.Sms.SEEN, 1)
+                    put(Telephony.Sms.STATUS, message.status)
                 }
-                is BackupMessage.Mms -> {
-                    if (!known.add(mmsKey(message.box, message.date / 1000, message.messageId))) return@keep false
-                    if (!MmsTransport.restore(app, message)) return@keep false
-                    stored++
-                    true
-                }
+                if (batch.size >= RESTORE_BATCH) flush()
+                true
             }
+            is BackupMessage.Mms ->
+                known.add(mmsKey(message.box, message.date / 1000, message.messageId)) && MmsTransport.restore(app, message)
         }
-        flush()
+        try {
+            read { message -> store(message).also { if (it) stored++ } }
+            flush()
+        } finally {
+            // Also where the file ends in the middle: what was stored until then is there.
+            markRestored(before)
+        }
         changed()
         stored
+    }
+
+    // The date the phone keeps for each thread: when something was last written into it.
+    private fun threadDates(): Map<Long, Long> {
+        val out = HashMap<Long, Long>()
+        resolver.query(THREADS, arrayOf("_id", "date"), null, null, null)?.use { c ->
+            while (c.moveToNext()) out[c.getLong(0)] = c.getLong(1)
+        }
+        return out
+    }
+
+    /**
+     * Notes the date that a restore left on each thread it wrote into, those whose date was another
+     * one [before]. It is the time of the restore and no message's; from what the thread says
+     * alone it could not be told from a chat message that came then ([conversationTime]).
+     */
+    private fun markRestored(before: Map<Long, Long>) {
+        val earlier = marks(RESTORED)
+        // A mark that the thread has moved on from says nothing any more.
+        val marks = threadDates().filter { (thread, date) -> before[thread] != date || earlier[thread] == date }
+        settings.edit().putStringSet(RESTORED, marks.mapTo(HashSet()) { (thread, date) -> "$thread:$date" }).apply()
     }
 
     private fun smsKey(type: Int, date: Long, body: String) = "sms|$type|$date|$body"
@@ -791,6 +845,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
     private companion object {
         val THREADS: Uri = Uri.parse("content://mms-sms/conversations?simple=true")
+
+        /** The newest message of each conversation, where [THREADS] has the conversations. */
+        val NEWEST: Uri = Telephony.MmsSms.CONTENT_CONVERSATIONS_URI
         val CANONICAL: Uri = Uri.parse("content://mms-sms/canonical-addresses")
         val MMS_PARTS: Uri = Uri.parse("content://mms/part")
 
@@ -815,6 +872,9 @@ class AndroidMessages(context: Context, private val contacts: AndroidContacts) :
 
         // The archived conversations (S1), as a set of "<thread>:<millis>".
         const val ARCHIVED = "archived"
+
+        // The threads a restore wrote into, as a set of "<thread>:<the date it left there>".
+        const val RESTORED = "restored"
         const val DELIVERED_KEPT = 400
 
         /** `PduHeaders.FROM`: the sender among an MMS's addresses. */
